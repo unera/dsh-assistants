@@ -21,10 +21,13 @@ export const CSS = `
 .da-tab-on { border-color: rgba(127,127,127,.35); background: rgba(127,127,127,.12); font-weight: 600; }
 .da-panel { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
 .da-section { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; }
+/* The rule list scrolls inside the panel; the add button sits under it, in flow. */
+.da-rules { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding-right: 2px; }
+.da-rules__add { align-self: flex-start; flex: 0 0 auto; }
 /* Three columns: verbs on the left, the list in the middle, order and files on
    the right. The middle column is the one that stretches; the side columns only
    ever hold icon buttons and stay as tall as the list. */
-.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto; }
 .da-col--tools { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
 .da-col--main { display: flex; flex-direction: column; min-width: 0; }
 .da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
@@ -40,8 +43,7 @@ export const CSS = `
 .da-item__name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .da-button--icon { align-items: center; display: flex; justify-content: center; min-width: 30px; padding: 6px 8px; }
 /* The save column: one button, its own width, centred against the list. */
-.da-col--save { align-items: center; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
-.da-save { align-items: center; display: flex; flex-direction: column; gap: 4px; }
+.da-save { align-items: center; display: flex; gap: 10px; }
 .da-save .da-button { width: auto; white-space: nowrap; }
 .da-button--primary { font-weight: 600; }
 .da-button--primary:disabled { cursor: default; opacity: .45; }
@@ -53,10 +55,12 @@ export const CSS = `
   .da-col--main { order: 1; }
   .da-col--tools { flex-direction: row; flex-wrap: wrap; }
   .da-col--tools:nth-child(3) { order: 2; }
-  .da-col--save { order: 3; align-items: flex-start; }
+  .da-footer { position: static; }
 }
-.da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; }
-.da-card > .da-form__actions { margin-top: auto; }
+/* Cards are content-sized. Only the persona form grows; giving every card
+   'flex: 1 1 auto' made the rule cards shrink into each other. */
+.da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 12px; }
+.da-card--form { flex: 1 1 auto; min-height: 0; }
 .da-card__head { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .da-card__head code { opacity: .6; font-size: 11px; }
 .da-card__actions { display: flex; gap: 4px; }
@@ -68,11 +72,10 @@ export const CSS = `
 .da-button { border: 1px solid rgba(127,127,127,.4); border-radius: 8px; background: rgba(127,127,127,.12); color: inherit; cursor: pointer; padding: 6px 12px; }
 .da-button--ghost { border-color: transparent; background: transparent; padding: 2px 6px; }
 .da-button:disabled { cursor: default; opacity: .4; }
-.da-toolbar { align-items: center; display: flex; gap: 10px; justify-content: flex-end; position: sticky; bottom: 0; padding-top: 8px; background: inherit; }
-.da-toolbar .da-button { width: auto; }
+/* The footer owns a row of its own: sticky at the bottom with an opaque backdrop,
+   so the hint under the link field is never covered by the button. */
+.da-footer { align-items: center; background: var(--dsw-alias-bg-layer-1, inherit); border-top: 1px solid rgba(127,127,127,.2); display: flex; flex: 0 0 auto; justify-content: flex-end; margin-top: 4px; padding: 8px 0 2px; position: sticky; bottom: 0; z-index: 2; }
 /* The form's own footer: the button keeps its natural width and sits in the corner. */
-.da-form__actions { align-items: center; display: flex; gap: 10px; justify-content: flex-end; margin-top: 2px; }
-.da-form__actions .da-button { width: auto; flex: 0 0 auto; }
 .da-status--ok { color: #3fa45b; }
 .da-status--warn { color: #c8963e; }
 .da-status--error { color: #e05252; }

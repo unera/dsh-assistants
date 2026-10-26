@@ -7,7 +7,7 @@
 // One save button for the whole page: it sends every collection at once (see
 // `dirty.js`), so edits made on one tab are never lost by saving another.
 
-import { createElement as h, useMemo, useRef, useState } from 'react';
+import { createElement as h, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CONDITION_FIELDS,
   PERMISSIONS,
@@ -137,7 +137,6 @@ function PersonaScreen(props) {
     onImport,
     isUserScreen = false,
     title = '',
-    saveSlot = null
   } = props;
   const [selected, setSelected] = useState(0);
   const fileInput = useRef(null);
@@ -245,15 +244,13 @@ function PersonaScreen(props) {
             }
           }
         })
-      ),
-      // Fourth: the page-wide save, centred against the list.
-      h('div', { className: 'da-col da-col--save' }, saveSlot)
+      )
     ),
     current === null
       ? h('p', { className: 'da-hint' }, t('common.empty'))
       : h(
           'article',
-          { className: 'da-card' },
+          { className: 'da-card da-card--form' },
           h(
             'div',
             { className: 'da-grid' },
@@ -487,11 +484,37 @@ export function AssistantsPage(props) {
     { id: 'rulesUsers', label: translate('tabs.rulesUsers') }
   ];
 
+  // The moment the person changes anything again the button wakes up, and a stale
+  // "Сохранено" or an old error must not sit above it. `ok` also fades by itself.
+  useEffect(() => {
+    if (status === null || status.kind === 'busy') return undefined;
+    if (status.kind !== 'ok') return undefined;
+    const timer = setTimeout(() => setStatus(null), 5000);
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  const clearStatus = () => {
+    setStatus((current) => (current === null || current.kind === 'busy' ? current : null));
+  };
+  const changeAssistants = (next) => {
+    clearStatus();
+    setAssistants(next);
+  };
+  const changeUsers = (next) => {
+    clearStatus();
+    setUsers(next);
+  };
+  const changeRules = (next) => {
+    clearStatus();
+    setRules(next);
+  };
+
   const changed = changedTabs(data, { assistants, users, rules });
   const dirty = changed.length > 0;
   const saveSlot = h(
     'div',
     { className: 'da-save' },
+    status === null ? null : h('span', { className: `da-status da-status--${status.kind}` }, status.text),
     h(
       'button',
       {
@@ -501,8 +524,7 @@ export function AssistantsPage(props) {
         onClick: saveEverything
       },
       translate('common.save')
-    ),
-    status === null ? null : h('span', { className: `da-status da-status--${status.kind}` }, status.text)
+    )
   );
 
   const tabsWithMarkers = tabs.map((entry) => (changed.includes(entry.id) ? { ...entry, marker: true } : entry));
@@ -516,7 +538,6 @@ export function AssistantsPage(props) {
         { className: 'da-section' },
         h(PersonaScreen, {
           t: translate,
-          saveSlot,
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,
@@ -524,7 +545,7 @@ export function AssistantsPage(props) {
             ...(template?.[isAssistant ? 'assistant' : 'user'] ?? {}),
             idPrefix: isAssistant ? 'a' : 'u'
           },
-          onChange: isAssistant ? setAssistants : setUsers,
+          onChange: isAssistant ? changeAssistants : changeUsers,
           onExport: () =>
             downloadJson('dsh-assistants.json', exportPayload({ ...data, assistants: assistantsView, users: usersView })),
           onImport: importConfiguration
@@ -536,12 +557,15 @@ export function AssistantsPage(props) {
       const axis = tab === 'rulesAssistants' ? 'assistants' : 'users';
       const list = rulesView[axis];
       const personas = axis === 'assistants' ? assistantsView : usersView;
-      const setList = (next) => setRules({ ...rulesView, [axis]: next });
+      const setList = (next) => changeRules({ ...rulesView, [axis]: next });
       return h(
         'section',
         { className: 'da-section' },
         h('p', { className: 'da-hint' }, translate('rule.defaultHint')),
-        ...list.map((rule, index) =>
+        h(
+          'div',
+          { className: 'da-rules' },
+          ...list.map((rule, index) =>
           h(RuleRow, {
             key: `${axis}-${index}`,
             t: translate,
@@ -551,12 +575,19 @@ export function AssistantsPage(props) {
             count: list.length,
             onChange: (next) => setList(list.map((item, at) => (at === index ? next : item))),
             onMove: (to) => setList(moveItem(list, index, to)),
-            onRemove: () => setList(removeItem(list, index))
-          })
+              onRemove: () => setList(removeItem(list, index))
+            })
+          )
         ),
-        h('button', { type: 'button', className: 'da-button', onClick: () => setList([...list, { assign: personas[0]?.id ?? '' }]) },
-          translate('rule.add')),
-        h('div', { className: 'da-toolbar' }, saveSlot)
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'da-button da-rules__add',
+            onClick: () => setList([...list, { assign: personas[0]?.id ?? '' }])
+          },
+          translate('rule.add')
+        )
       );
     }
 
@@ -567,6 +598,8 @@ export function AssistantsPage(props) {
     'div',
     { className: 'da-page' },
     h(Tabs, { tabs: tabsWithMarkers, active: tab, onPick: setTab, label: translate('nav.title') }),
-    h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body)
+    h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body),
+    // Its own row: the button and the status never sit on top of the content.
+    h('div', { className: 'da-footer' }, saveSlot)
   );
 }
