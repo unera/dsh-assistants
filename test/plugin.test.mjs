@@ -317,6 +317,30 @@ test('im identity and the access mode are read from services that appear at moun
   const applied = [];
   const session = { id: 'session-im', permission: 'danger-full-access' };
   const plugin = createPlugin({ home }, { store, log });
+  const services = {
+    get(serviceName) {
+      if (serviceName === 'dshIm') {
+        return {
+          describeConversation: (sessionId) =>
+            sessionId === 'session-im'
+              ? { channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1', senderId: '777' }
+              : null
+        };
+      }
+      if (serviceName === 'permissionPresets') {
+        return {
+          names: ['danger-full-access', 'workspace-write'],
+          current: (target) => target.permission,
+          set: (target, preset) => {
+            target.permission = preset;
+            applied.push(preset);
+          }
+        };
+      }
+      if (serviceName === 'sessions') return { get: (id) => (id === 'session-im' ? session : null) };
+      return null;
+    }
+  };
   const dispose = plugin.mount({
     get(serviceName) {
       if (serviceName === 'dshIm') {
@@ -342,6 +366,13 @@ test('im identity and the access mode are read from services that appear at moun
       }
       return null;
     },
+    // Services from other plugins arrive through `inject`, exactly as on the host.
+    inject(names, callback) {
+      callback({
+        get: (serviceName) => services.get(serviceName),
+        effect: (factory) => factory()
+      });
+    },
     on: () => {}
   });
 
@@ -353,5 +384,87 @@ test('im identity and the access mode are read from services that appear at moun
   const outcome = plugin.applyPermission('session-im');
   assert.equal(outcome.result, 'applied');
   assert.deepEqual(applied, ['workspace-write'], 'the mode comes from the user persona');
+  dispose();
+});
+
+test('the bot list stops being unavailable as soon as dshIm appears', async () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith(), { log });
+  const plugin = createPlugin({ home }, { store, log });
+  let provide = null;
+  const routed = [];
+  const dispose = plugin.mount({
+    get: () => null,
+    on: () => {},
+    logger: { warn: (m) => log.warn(m), info: (m) => log.info(m), debug: () => {}, error: () => {} },
+    inject(names, callback) {
+      if (!names.includes('dshIm')) return;
+      // Nothing is mounted yet; the host calls this later, when the provider comes up.
+      provide = () =>
+        callback({
+          get: () => ({
+            listBots: async () => [
+              { botId: 'telegram_3037d8760e6c374ca9c3eacd', channel: 'telegram' },
+              { botId: 'telegram_aaaaaaaabbbbbbbbcccccccc', channel: 'telegram' }
+            ]
+          }),
+          effect: (factory) => factory()
+        });
+    },
+    webServer: {
+      register(definition) {
+        routed.push(definition);
+        return () => {};
+      }
+    }
+  });
+
+  const routes = plugin.routes;
+  const call = async () => {
+    const captured = { body: '' };
+    const request = { method: 'GET', url: '/__as/bots', async *[Symbol.asyncIterator]() {} };
+    const response = {
+      writeHead() {},
+      end(text) {
+        captured.body = text;
+      }
+    };
+    await routes.handler(request, response);
+    return JSON.parse(captured.body);
+  };
+
+  const before = await call();
+  assert.equal(before.available, false, 'no provider yet');
+
+  provide?.();
+  const after = await call();
+  assert.equal(after.available, true);
+  assert.equal(after.bots.length, 2, 'both telegram bots are listed');
+  dispose();
+});
+
+test('without dshIm the list stays unavailable and warns once', async () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith(), { log });
+  const plugin = createPlugin({ home }, { store, log });
+  const dispose = plugin.mount({ get: () => null, on: () => {}, inject: () => {} });
+
+  const call = async () => {
+    const captured = { body: '' };
+    const request = { method: 'GET', url: '/__as/bots', async *[Symbol.asyncIterator]() {} };
+    const response = {
+      writeHead() {},
+      end(text) {
+        captured.body = text;
+      }
+    };
+    await plugin.routes.handler(request, response);
+    return JSON.parse(captured.body);
+  };
+
+  assert.equal((await call()).available, false);
+  await call();
+  const warnings = log.text().split('\n').filter((line) => line.includes('dshIm is unavailable'));
+  assert.equal(warnings.length, 1, 'one warning, not one per request');
   dispose();
 });

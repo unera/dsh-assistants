@@ -30,6 +30,7 @@ export const name = 'dsh-assistants';
 /** No hard dependencies: every host service is looked up lazily and is optional. */
 export const inject = [];
 
+export const PLUGIN_NAME = 'dsh-assistants';
 export const SECTION_NAME = 'dsh-assistants:personas';
 export const SECTION_ORDER = 120;
 export const TOOL_NAME = 'memory_save';
@@ -148,9 +149,8 @@ export function createPlugin(config = {}, deps = {}) {
     memory,
     log,
     clientReports,
-    get bots() {
-      return bots;
-    }
+    // A function, not the value: the directory is created later, inside `mount`.
+    bots: () => bots
   });
 
   /** Parent pair of a subagent session, or null. */
@@ -268,29 +268,67 @@ export function createPlugin(config = {}, deps = {}) {
     /** Wire everything into the host. */
     mount(ctx) {
       const disposals = [];
-      if (typeof ctx?.logger === 'object' && ctx.logger !== null) logRef.current = ctx.logger;
 
-      // Bind the two lazily-resolved services to this host's context now that one
-      // exists. Both are optional: a host without them keeps working on defaults.
+      // `ctx.logger` is a factory in this host (`ctx.logger('dsh-im:…')`), not an
+      // object: checking only for an object left every log line silent.
+      const loggerOf = (value) => {
+        if (value === null || value === undefined) return null;
+        if (typeof value === 'object') return value;
+        if (typeof value === 'function') {
+          try {
+            const scoped = value(PLUGIN_NAME);
+            return scoped !== null && typeof scoped === 'object' ? scoped : null;
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      };
+      const hostLogger = loggerOf(ctx?.logger);
+      if (hostLogger !== null) logRef.current = hostLogger;
+
+      // Services provided by *other* plugins are only visible to a context that has
+      // declared them, exactly like `webServer` earlier: `ctx.get('dshIm')` returns
+      // undefined, while `ctx.inject(['dshIm'], …)` fires when the provider mounts.
+      const captured = { dshIm: null, permissionPresets: null, sessions: null };
+      const capture = (names) => {
+        if (typeof ctx?.inject !== 'function') return;
+        ctx.inject(names, (scoped) => {
+          for (const name of names) {
+            captured[name] = (typeof scoped?.get === 'function' ? scoped.get(name) : null) ?? scoped?.[name] ?? null;
+          }
+          const release = () => {
+            for (const name of names) captured[name] = null;
+          };
+          if (typeof scoped?.effect === 'function') scoped.effect(() => release, `dsh-assistants: ${names.join(',')}`);
+          else disposals.push(release);
+        });
+      };
+      capture(['dshIm']);
+      capture(['permissionPresets']);
+      capture(['sessions']);
+
+      // Bind the services to this host's context now that one exists. All are
+      // optional: a host without them keeps working on defaults.
       if (identity === null) {
         identity = createIdentityResolver({
           home: settings.home,
           log,
-          resolveService: () => (typeof ctx?.get === 'function' ? ctx.get('dshIm') ?? null : null)
+          resolveService: () => captured.dshIm
         });
       }
       if (bots === null) {
         bots = createBotDirectory({
           log,
-          resolveService: () => (typeof ctx?.get === 'function' ? ctx.get('dshIm') ?? null : null)
+          resolveService: () => captured.dshIm
         });
       }
       if (permission === null) {
         permission = createPermissionApplier({
           log,
-          resolveService: () => (typeof ctx?.get === 'function' ? ctx.get('permissionPresets') ?? null : null),
+          resolveService: () => captured.permissionPresets,
           resolveSession: (sessionId) => {
-            const sessions = typeof ctx?.get === 'function' ? ctx.get('sessions') ?? null : null;
+            const sessions = captured.sessions;
             return typeof sessions?.get === 'function' ? sessions.get(sessionId) ?? null : null;
           }
         });
