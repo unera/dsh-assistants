@@ -587,3 +587,15 @@ export function removeMemoryRow(rows, index) {
   if (index < 0 || index >= source.length) return source;
   return source.filter((_row, at) => at !== index);
 }
+
+/**
+ * How the composer pickers behave: editable before the first message, read-only after.
+ *
+ * The prompt is assembled once the conversation starts, so switching an assistant in
+ * an open chat would change the label and nothing else — honest read-only beats a
+ * control that lies.
+ */
+export function pickerMode({ hasMessages = false, unknown = false } = {}) {
+  if (unknown === true) return 'edit';
+  return hasMessages === true ? 'read' : 'edit';
+}

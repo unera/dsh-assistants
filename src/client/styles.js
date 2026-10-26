@@ -6,6 +6,8 @@ export const CSS = `
 .da-composer__label { display: flex; align-items: center; gap: 4px; opacity: .85; }
 .da-composer__select { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 6px; color: inherit; font: inherit; padding: 2px 4px; }
 .da-composer__error { color: #e05252; }
+/* Read-only mode: the same two values as plain labels, no control to click. */
+.da-composer__static { font-size: 12px; opacity: .85; }
 .da-page { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; height: 100%; min-height: 0; overflow: hidden; }
 .da-page--error { color: #e05252; }
 .da-title { font-size: 18px; margin: 0; }

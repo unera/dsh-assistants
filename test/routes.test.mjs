@@ -442,3 +442,31 @@ test('both kind spellings are accepted, and the previous summary is used', async
   assert.deepEqual(seen.map((options) => options.full), [false, false, false, false]);
   assert.equal(seen[0].previous.text, 'старая сводка', 'the incremental input carries the old summary');
 });
+
+test('session-info says whether the conversation has started', async () => {
+  const events = [{ type: 'turn/start' }];
+  const routes = createRoutes({
+    store: storeWith(stateWith()).store,
+    resolver: createResolver({
+      store: storeWith(stateWith()).store,
+      identity: createIdentityResolver({ home: storeWith(stateWith()).home, log: memoryLog() })
+    }),
+    memory,
+    log: memoryLog(),
+    sessionsOf: () => ({
+      get: (id) => {
+        if (id === 's-started') return { session: { events: [...events, { type: 'user/message' }] } };
+        if (id === 's-empty') return { session: { events } };
+        return null; // not in the registry
+      }
+    })
+  });
+
+  const started = await call(routes.handler, 'GET', '/__as/session-info?session=s-started');
+  assert.equal(started.json.hasMessages, true);
+  const empty = await call(routes.handler, 'GET', '/__as/session-info?session=s-empty');
+  assert.equal(empty.json.hasMessages, false);
+  const unknown = await call(routes.handler, 'GET', '/__as/session-info?session=nope');
+  assert.equal(unknown.json.unknown, true, 'an unknown session keeps the pickers editable');
+  assert.equal((await call(routes.handler, 'GET', '/__as/session-info')).status, 400);
+});

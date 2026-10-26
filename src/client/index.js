@@ -17,7 +17,7 @@ import { PageBoundary } from './boundary.js';
 import { createTurnHead, resolveOfficialNode } from './head.js';
 import { DICTIONARIES, NS } from './locales.js';
 import { mountStyle } from './styles.js';
-import { pickComposerSlot, safeMount as safeMountRaw } from './mounting.js';
+import { safeMount as safeMountRaw, watchComposerSlot, watchSlotEntry } from './mounting.js';
 import { reportClient } from './api.js';
 
 export { AssistantsPage, AssistantsPicker, PersonaScreen };
@@ -125,58 +125,98 @@ export function apply(ctx) {
 
   // 2. The pickers, in the composer row. The slot is session-scoped, so the value
   //    written here belongs to the conversation the host is showing.
-  const composerSlot = pickComposerSlot(ctx, (message) => {
-    // eslint-disable-next-line no-console
-    console.warn(`[dsh-assistants] ${message}`);
-  });
-  if (composerSlot !== null) {
-    safeMount(ctx, composerSlot, () => {
-      ctx.slots.inject(composerSlot, () =>
-        ctx.slots.register(
-          { name: composerSlot, id: PICKERS_ID, order: 50, label: () => t('composer.hint') },
-          AssistantsPicker
-        )
-      );
-    });
-  }
-
-  // 3. The names above a turn: the assistant's over an answer (`turn-process`), the
-  //    virtual user's over a human message (`user`). Both shadow the official node
-  //    at a lower priority and render it inside, unchanged.
-  for (const [key, kind] of [
-    ['turn-process', 'assistant'],
-    ['user', 'user']
-  ]) {
-    safeMount(ctx, `conversation.chat.node:${key}`, () => {
-      const official = resolveOfficialNode(ctx, key, null);
-      if (official === null) {
-        throw new Error(`official "${key}" node not found: header stays off`);
+  // The composer row is registered by the chat page, which may mount after this
+  // plugin — on a fresh page it does. Asking once left the pickers off forever, so a
+  // watcher waits for the slot, hears registry changes and retries on a backoff.
+  let composerMounted = null;
+  // Filled in below: `onFound` can fire synchronously, before `report` and the watcher
+  // const exist, and a direct reference there is a temporal-dead-zone throw.
+  const hooks = { report: null, reset: null };
+  const composerWatch = watchComposerSlot({
+    ctx,
+    warn: (message) => {
+      // eslint-disable-next-line no-console
+      console.warn(`[dsh-assistants] ${message}`);
+    },
+    onFound: (name) => {
+      const ok = safeMount(ctx, name, () => {
+        ctx.slots.inject(name, () =>
+          ctx.slots.register(
+            { name, id: PICKERS_ID, order: 50, label: () => t('composer.hint') },
+            AssistantsPicker
+          )
+        );
+      });
+      if (ok) {
+        composerMounted = name;
+        mounted.push(name);
+        // Report again: the first beacon went out before the slot existed.
+        hooks.report?.();
+      } else {
+        hooks.reset?.();
       }
-      const Head = createTurnHead({ official, kind });
-      ctx.slots.inject('conversation.chat.node', () =>
-        ctx.slots.register(
-          {
-            name: 'conversation.chat.node',
-            key,
-            priority: -10,
-            locale: 'chat'
-          },
-          Head
-        )
-      );
-    });
+    }
+  });
+
+  // 3. The names above a turn: the assistant's over an answer, the virtual user's over
+  //    a human message. The chat page registers these nodes when it mounts — after this
+  //    plugin — so both are awaited, not probed once.
+  const chatNodes = { user: null, assistant: null };
+  const chatWatchers = [];
+  for (const [key, kind, slotName] of [
+    ['turn-process', 'assistant', 'assistant'],
+    ['user', 'user', 'user']
+  ]) {
+    chatWatchers.push(
+      watchSlotEntry({
+        ctx,
+        slot: 'conversation.chat.node',
+        accept: (entry) => entry?.options?.key === key,
+        warn: (message) => {
+          // eslint-disable-next-line no-console
+          console.warn(`[dsh-assistants] ${message}`);
+        },
+        onFound: () => {
+          const ok = safeMount(ctx, `conversation.chat.node:${key}`, () => {
+            const official = resolveOfficialNode(ctx, key, null);
+            if (official === null) throw new Error(`official "${key}" node not found: header stays off`);
+            const Head = createTurnHead({ official, kind });
+            ctx.slots.inject('conversation.chat.node', () =>
+              ctx.slots.register(
+                { name: 'conversation.chat.node', key, priority: -10, locale: 'chat' },
+                Head
+              )
+            );
+          });
+          if (ok) {
+            chatNodes[slotName] = key;
+            hooks.report?.();
+          }
+        }
+      })
+    );
   }
 
+  hooks.reset = () => composerWatch.reset();
   // Tell the host what happened, so the journal has a line instead of silence.
-  try {
+  const report = () =>
     reportClient({
       ok: failed.length === 0,
       mounted,
       failed,
+      // Whether the pickers found a home, and how hard they looked: silence here cost
+      // a round when the slot simply mounted later than the plugin.
+      composer: { tried: composerWatch.tried, found: composerMounted, attempts: composerWatch.attempts },
+      // Which chat headers exist: the assistant one is what went missing in silence.
+      chatNodes: { user: chatNodes.user, assistant: chatNodes.assistant },
       // One look at what the host actually handed us: a client context without
       // `effect`/`slots` would explain exactly this kind of total failure.
       context: Object.keys(ctx ?? {})
     });
+
+  hooks.report = report;
+  try {
+    report();
   } catch {
     // A beacon that fails must not fail the plugin.
   }

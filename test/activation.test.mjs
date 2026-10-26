@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { COMPOSER_SLOTS, SLOT_MISSING, pickComposerSlot, safeMount } from '../src/client/mounting.js';
+import {
+  COMPOSER_SLOTS,
+  SLOT_MISSING,
+  pickComposerSlot,
+  safeMount,
+  watchComposerSlot,
+  watchSlotEntry
+} from '../src/client/mounting.js';
 
 // A host that knows only the slots it really has, and throws on anything else —
 // which is what `ctx.slots.inject` does for an unknown name.
@@ -124,4 +131,155 @@ test('the probe never registers anything itself', () => {
   const ctx = fakeCtx({ slots: [COMPOSER_SLOTS[0]] });
   pickComposerSlot(ctx);
   assert.deepEqual(ctx.registrations, []);
+});
+
+function fakeTimers() {
+  let id = 1;
+  const jobs = new Map();
+  return {
+    timer(fn, delay) {
+      const key = id++;
+      jobs.set(key, { fn, delay });
+      return key;
+    },
+    clear(key) {
+      jobs.delete(key);
+    },
+    fire() {
+      const all = [...jobs.values()];
+      jobs.clear();
+      for (const job of all) job.fn();
+    },
+    get size() {
+      return jobs.size;
+    }
+  };
+}
+
+test('the composer watcher mounts on a later attempt, when the slot finally appears', () => {
+  const timers = fakeTimers();
+  let slotExists = false;
+  const ctx = {
+    slots: {
+      inject(name, run) {
+        if (!slotExists) throw new Error(`slot "${name}" is not registered`);
+        run();
+      }
+    }
+  };
+  const found = [];
+  const warnings = [];
+  const watcher = watchComposerSlot({
+    ctx,
+    onFound: (name) => found.push(name),
+    warn: (message) => warnings.push(message),
+    timer: timers.timer,
+    clear: timers.clear
+  });
+
+  assert.equal(watcher.found, null, 'nothing on the first look');
+  assert.equal(watcher.attempts, 1);
+  assert.equal(timers.size > 0, true, 'a retry is scheduled');
+
+  slotExists = true;
+  timers.fire();
+  assert.deepEqual(found, [COMPOSER_SLOTS[0]], 'mounted on the retry');
+  assert.equal(watcher.found, COMPOSER_SLOTS[0]);
+  assert.deepEqual(warnings, [], 'no warning when it eventually works');
+  watcher.stop();
+});
+
+test('a slot registry change retries immediately', () => {
+  const listeners = new Map();
+  let slotExists = false;
+  const ctx = {
+    slots: {
+      inject(name, run) {
+        if (!slotExists) throw new Error('not registered');
+        run();
+      },
+      subscribe(name, listener) {
+        listeners.set(name, listener);
+        return () => listeners.delete(name);
+      }
+    }
+  };
+  const found = [];
+  const timers = fakeTimers();
+  const watcher = watchComposerSlot({
+    ctx,
+    onFound: (name) => found.push(name),
+    timer: timers.timer,
+    clear: timers.clear
+  });
+  assert.equal(found.length, 0);
+  slotExists = true;
+  listeners.get(COMPOSER_SLOTS[0])?.();
+  assert.deepEqual(found, [COMPOSER_SLOTS[0]]);
+  watcher.stop();
+});
+
+test('with no composer slots at all the warning is written once', () => {
+  const timers = fakeTimers();
+  const ctx = { slots: { inject() { throw new Error('not registered'); } } };
+  const warnings = [];
+  const watcher = watchComposerSlot({
+    ctx,
+    onFound: () => {},
+    warn: (message) => warnings.push(message),
+    timer: timers.timer,
+    clear: timers.clear,
+    delays: [10, 20]
+  });
+  // Fire every scheduled retry: the warning must not repeat.
+  for (let i = 0; i < 3; i += 1) timers.fire();
+  assert.equal(warnings.length <= 1, true, `warnings: ${warnings.length}`);
+  assert.equal(watcher.found, null);
+  watcher.stop();
+});
+
+test('a chat node registered later is picked up on the next attempt', () => {
+  const timers = fakeTimers();
+  const entries = [];
+  const ctx = {
+    slots: {
+      entries: () => entries,
+      inject(name, run) {
+        run();
+      },
+      register: () => () => {}
+    }
+  };
+  const found = [];
+  const watcher = watchSlotEntry({
+    ctx,
+    slot: 'conversation.chat.node',
+    accept: (entry) => entry?.options?.key === 'turn-process',
+    onFound: (entry) => found.push(entry.options.key),
+    timer: timers.timer,
+    clear: timers.clear
+  });
+  assert.equal(watcher.found, null);
+  entries.push({ options: { key: 'turn-process' }, component: () => null });
+  timers.fire();
+  assert.deepEqual(found, ['turn-process']);
+  watcher.stop();
+});
+
+test('a chat node that never appears warns once, after the retries', () => {
+  const timers = fakeTimers();
+  const warnings = [];
+  const watcher = watchSlotEntry({
+    ctx: { slots: { entries: () => [] } },
+    slot: 'conversation.chat.node',
+    accept: () => false,
+    onFound: () => {},
+    warn: (message) => warnings.push(message),
+    timer: timers.timer,
+    clear: timers.clear,
+    delays: [10, 20]
+  });
+  for (let i = 0; i < 3; i += 1) timers.fire();
+  assert.equal(warnings.length, 1, `warnings: ${warnings.length}`);
+  watcher.stop();
 });

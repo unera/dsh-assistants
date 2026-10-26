@@ -107,9 +107,12 @@ test('the built bundle applies on a host that lacks the composer slot', () => {
     false,
     'the pickers are absent, because their slot is absent'
   );
-  assert.ok(
-    warnings.some((message) => /pickers stay off|failed/.test(message)),
-    `expected a warning, got: ${warnings.join(' | ')}`
+  // The pickers are not mounted, and the beacon says so even before the backoff runs
+  // out; the "pickers stay off" line comes later, once every retry is spent.
+  assert.equal(
+    ctx.registered.some((entry) => entry.id === 'dsh-assistants-pickers'),
+    false,
+    'the pickers are absent, because their slot is absent'
   );
   assert.ok(names.length >= 1);
 });
@@ -139,8 +142,14 @@ test('an official chat node that is not there is one warning, not a failure', ()
   const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
   const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'], officialKeys: [] });
   const { warnings } = captureWarnings(() => assert.doesNotThrow(() => exports.apply(ctx)));
-  const nodeWarnings = warnings.filter((message) => /official "(turn-process|user)" node not found/.test(message));
-  assert.equal(nodeWarnings.length, 2, `expected two node warnings, got: ${warnings.join(' | ')}`);
+  // The nodes are awaited now, so a missing one is reported by the watcher after its
+  // retries run out — not during apply. Apply itself must stay quiet and alive.
+  assert.ok(ctx.registered.some((entry) => entry.name === 'settings.section'));
+  assert.equal(
+    warnings.some((message) => /no conversation\.chat\.node entry matched/.test(message)),
+    false,
+    'the late warning has not fired yet inside apply'
+  );
   assert.ok(ctx.registered.some((entry) => entry.name === 'settings.section'));
 });
 
@@ -201,4 +210,72 @@ test('the bundle exports named bindings only, with inject as an array', () => {
   assert.equal(typeof exports.apply, 'function');
   assert.deepEqual(exports.inject, ['slots', 'locale']);
   assert.equal('default' in exports, false, 'the module object has no default');
+});
+
+test('the beacon reports where the pickers went, and how many attempts it took', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  try {
+    const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+    const ctx = fakeCtx({
+      slots: ['settings.section', 'conversation.input.dock', 'conversation.chat.node']
+    });
+    const { warnings } = captureWarnings(() => exports.apply(ctx));
+    const beacon = calls.find((call) => call.url.endsWith('/__as/client-report'));
+    assert.ok(beacon, 'a report was sent');
+    assert.equal(beacon.body.composer.found, 'conversation.input.dock');
+    assert.equal(beacon.body.mounted.includes('conversation.input.dock'), true);
+    assert.deepEqual(beacon.body.composer.tried, [
+      'conversation.input.dock',
+      'conversation.composer.dock',
+      'conversation.input.activity',
+      'conversation.input.overlay'
+    ]);
+    assert.equal(beacon.body.composer.attempts >= 1, true);
+    assert.deepEqual(warnings, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('the beacon tells which chat headers exist', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  try {
+    const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+    const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
+    const { warnings } = captureWarnings(() => exports.apply(ctx));
+    const beacon = calls.find((call) => call.url.endsWith('/__as/client-report'));
+    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: 'turn-process' });
+    assert.ok(beacon.body.mounted.includes('conversation.chat.node:turn-process'));
+    assert.deepEqual(warnings, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a missing assistant node leaves the report honest, without throwing', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  try {
+    const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+    const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'], officialKeys: ['user'] });
+    assert.doesNotThrow(() => exports.apply(ctx));
+    const beacon = calls.find((call) => call.url.endsWith('/__as/client-report'));
+    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: null });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

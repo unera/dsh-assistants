@@ -183,6 +183,7 @@ export function createPlugin(config = {}, deps = {}) {
     // Functions, not values: both are created later, inside `mount`.
     bots: () => bots,
     fullPrompt: () => fullPrompt,
+    sessionsOf: () => captured.sessions,
     summariser,
     fullPrompt,
     services: () => (hostCtx.current === null ? null : probeServices(hostCtx.current))

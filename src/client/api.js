@@ -57,3 +57,6 @@ export const refreshSummaryFull = ({ assistant, user, kind }) =>
 /** Recompute one bucket's summary through the model; 503 means no model access. */
 export const refreshSummary = ({ assistant, user, kind }) =>
   request('/summary', { method: 'POST', body: JSON.stringify({ assistant, user, kind }) });
+
+/** Has this conversation started? Decides whether the composer pickers are editable. */
+export const getSessionInfo = (session) => request(`/session-info?session=${encodeURIComponent(session)}`);

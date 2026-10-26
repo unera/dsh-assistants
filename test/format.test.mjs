@@ -9,6 +9,7 @@ import {
   duplicatePersona,
   exportPayload,
   innerPanel,
+  pickerMode,
   editMemoryRow,
   memoryPayload,
   memoryRows,
@@ -462,4 +463,11 @@ test('the three inner panels are chosen one at a time, in order', () => {
   assert.equal(innerPanel('memory', false), 'memory');
   assert.equal(innerPanel('preview', false), 'preview');
   assert.equal(innerPanel('memory', true), 'details', 'a virtual user has no tabs');
+});
+
+test('the composer pickers are editable until the conversation starts', () => {
+  assert.equal(pickerMode({ hasMessages: false, unknown: false }), 'edit');
+  assert.equal(pickerMode({ hasMessages: true, unknown: false }), 'read');
+  assert.equal(pickerMode({ unknown: true }), 'edit', 'an unknown session keeps its pickers usable');
+  assert.equal(pickerMode(), 'edit');
 });

@@ -6,8 +6,8 @@
 // pretending to work — a picker that saves nowhere is worse than no picker.
 
 import { createElement as h, useEffect, useState } from 'react';
-import { personaLabel } from './format.js';
-import { setSession } from './api.js';
+import { personaLabel, pickerMode } from './format.js';
+import { getSessionInfo, setSession } from './api.js';
 import { pickState, usePluginState } from './hooks.js';
 
 export function AssistantsPicker(props) {
@@ -17,6 +17,8 @@ export function AssistantsPicker(props) {
   const data = pickState(state);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Before the first message the pair can still be chosen; afterwards it is a label.
+  const [started, setStarted] = useState({ hasMessages: false, unknown: true });
 
   // The session's own choice wins; until one is made we show what the rules
   // resolved to, which is what the first message will actually use.
@@ -27,6 +29,25 @@ export function AssistantsPicker(props) {
   useEffect(() => {
     if (state === null) reload();
   }, [state, reload]);
+
+  useEffect(() => {
+    if (sessionId === '') return undefined;
+    let alive = true;
+    getSessionInfo(sessionId)
+      .then((answer) => {
+        if (alive && answer !== null) setStarted({ hasMessages: answer.hasMessages === true, unknown: answer.unknown === true });
+      })
+      .catch(() => {
+        // Unknown is fine: an empty session keeps its pickers editable.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sessionId]);
+
+  const mode = pickerMode(started);
+  const chosenAssistant = data.assistants.find((entry) => entry.id === assistantId) ?? null;
+  const chosenUser = data.users.find((entry) => entry.id === userId) ?? null;
 
   const apply = async (patch) => {
     if (sessionId === '') return;
@@ -54,31 +75,35 @@ export function AssistantsPicker(props) {
       'label',
       { className: 'da-composer__label' },
       h('span', null, t ? t('composer.assistant') : 'Assistant'),
-      h(
-        'select',
-        {
-          className: 'da-composer__select',
-          value: assistantId,
-          disabled: busy || sessionId === '',
-          onChange: (event) => apply({ assistant: event.target.value })
-        },
-        optionsFor(data.assistants)
-      )
+      mode === 'read'
+        ? h('span', { className: 'da-composer__static' }, personaLabel(chosenAssistant))
+        : h(
+            'select',
+            {
+              className: 'da-composer__select',
+              value: assistantId,
+              disabled: busy || sessionId === '',
+              onChange: (event) => apply({ assistant: event.target.value })
+            },
+            optionsFor(data.assistants)
+          )
     ),
     h(
       'label',
       { className: 'da-composer__label' },
       h('span', null, t ? t('composer.user') : 'User'),
-      h(
-        'select',
-        {
-          className: 'da-composer__select',
-          value: userId,
-          disabled: busy || sessionId === '',
-          onChange: (event) => apply({ user: event.target.value })
-        },
-        optionsFor(data.users)
-      )
+      mode === 'read'
+        ? h('span', { className: 'da-composer__static' }, personaLabel(chosenUser))
+        : h(
+            'select',
+            {
+              className: 'da-composer__select',
+              value: userId,
+              disabled: busy || sessionId === '',
+              onChange: (event) => apply({ user: event.target.value })
+            },
+            optionsFor(data.users)
+          )
     ),
     error === null ? null : h('span', { className: 'da-composer__error' }, error)
   );
