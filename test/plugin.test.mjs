@@ -583,6 +583,18 @@ test('an explicit "none" in the pickers leaves the section empty, rules notwiths
   assert.equal(rendered.text.includes('Кеша'), false, 'the web rule did not fill the gap');
 });
 
+test('axis-specific none sentinels suppress both persona sections in the web prompt', () => {
+  const { home, store } = storeWith(
+    stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-ada' }], users: [{ transport: 'web', assign: 'u-marish' }] } })
+  );
+  store.setSession('session-no-no', { noneAssistant: true, noneUser: true, source: 'picker' });
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const rendered = plugin.promptFor('agent-no-no', { id: 'agent-no-no', session: { id: 'session-no-no' } });
+  assert.doesNotMatch(rendered.text, /Тебя зовут|Твоё имя/);
+  assert.doesNotMatch(rendered.text, /Имя —/);
+  assert.doesNotMatch(rendered.text, /Ада|Мариш|UNera|Кеша/);
+});
+
 test('an explicit picker choice beats a rule that says otherwise', () => {
   const { home, store } = storeWith(
     stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-ada' }], users: [{ transport: 'web', assign: 'u-marish' }] } })

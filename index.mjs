@@ -310,10 +310,14 @@ export function createPlugin(config = {}, deps = {}) {
 
   function promptFor(sessionId, agent = null) {
     const keys = sessionKeysOf(sessionId, agent);
-    const boundKey = keys.find((key) => {
-      const entry = store.state.sessions[key];
-      return entry !== undefined && (entry.assistant !== undefined || entry.user !== undefined);
-    });
+    const hasBinding = (entry) =>
+      entry !== undefined &&
+      (entry.assistant !== undefined ||
+        entry.user !== undefined ||
+        entry.none === true ||
+        entry.noneAssistant === true ||
+        entry.noneUser === true);
+    const boundKey = keys.find((key) => hasBinding(store.state.sessions[key]));
 
     let resolved = null;
     let source = 'none';
@@ -321,8 +325,7 @@ export function createPlugin(config = {}, deps = {}) {
     // of the session id before falling back to the rules for a plain web session.
     // A stored binding always wins over a rule: the rule would answer for the web in
     // general, and we would never reach the second spelling of the same id.
-    const isBinding = (entry) =>
-      entry !== undefined && (entry.assistant !== undefined || entry.user !== undefined || entry.none === true);
+    const isBinding = hasBinding;
     // A picker choice of "<нет>" is a decision: the section stays empty, rules do not
     // apply, and there is no fallback.
     const explicitNoneKey = keys.find((key) => store.state.sessions[key]?.none === true);
