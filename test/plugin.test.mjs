@@ -6,7 +6,7 @@ import { createIdentityResolver } from '../lib/identity.mjs';
 import { aboutUserKey } from '../lib/memory.mjs';
 import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
 
-function harness({ imTable = {}, state = stateWith() } = {}) {
+function harness({ imTable = {}, state = stateWith(), autoInject = true } = {}) {
   const { home, store, log } = storeWith(state);
   const identity = createIdentityResolver({ home, log, dshIm: fakeIm(imTable) });
   const permissionCalls = [];
@@ -33,7 +33,29 @@ function harness({ imTable = {}, state = stateWith() } = {}) {
     }
   };
 
+  const injections = new Map();
+  const effects = [];
+  const services = {
+    tools: null,
+    webServer: null
+  };
+
   const ctx = {
+    inject(names, callback) {
+      const key = names.join(',');
+      injections.set(key, () => {
+        const scoped = {
+          ...services,
+          get: (serviceName) => services[serviceName] ?? null,
+          effect(factory) {
+            const dispose = factory();
+            effects.push(dispose);
+            return dispose;
+          }
+        };
+        callback(scoped);
+      });
+    },
     get(serviceName) {
       if (serviceName === 'systemPrompt') {
         return {
@@ -45,26 +67,8 @@ function harness({ imTable = {}, state = stateWith() } = {}) {
           }
         };
       }
-      if (serviceName === 'tools') {
-        return {
-          register(definition) {
-            tools.push(definition);
-            return () => {
-              definition.unregistered = true;
-            };
-          }
-        };
-      }
-      if (serviceName === 'webServer') {
-        return {
-          register(definition) {
-            routes.push(definition);
-            return () => {
-              definition.unregistered = true;
-            };
-          }
-        };
-      }
+      if (serviceName === 'tools') return services.tools;
+      if (serviceName === 'webServer') return services.webServer;
       if (serviceName === 'permissionPresets') return fakePermissionService;
       if (serviceName === 'sessions') {
         return {
@@ -80,8 +84,51 @@ function harness({ imTable = {}, state = stateWith() } = {}) {
     }
   };
 
+  services.tools = {
+    register(definition) {
+      tools.push(definition);
+      return () => {
+        definition.unregistered = true;
+      };
+    }
+  };
+  services.webServer = {
+    register(definition) {
+      routes.push(definition);
+      return () => {
+        definition.unregistered = true;
+      };
+    }
+  };
+
   const dispose = plugin.mount(ctx);
-  return { plugin, store, log, identity, permissionCalls, sections, tools, routes, handlers, sessions, dispose, home };
+  const fire = (key) => {
+    const callback = injections.get(key);
+    if (callback === undefined) return false;
+    callback();
+    return true;
+  };
+  if (autoInject) {
+    fire('tools');
+    fire('webServer');
+  }
+  // The host disposes the scoped effects it created inside `ctx.inject`; a test
+  // has to do that itself, exactly like unloading a plugin does.
+  const disposeAll = () => {
+    dispose();
+    for (const stop of effects.reverse()) {
+      try {
+        stop();
+      } catch {
+        // already stopped
+      }
+    }
+  };
+  return {
+    plugin, store, log, identity, permissionCalls, sections, tools, routes, handlers, sessions,
+    dispose, disposeAll, home, fire,
+    pendingInjections: () => [...injections.keys()]
+  };
 }
 
 const agentOf = (sessionId, extra = {}) => ({ id: sessionId, session: { id: sessionId, ...extra } });
@@ -206,10 +253,105 @@ test('the access mode comes from the chosen user and is applied at session creat
 });
 
 test('mounting tears everything down', () => {
-  const { sections, tools, routes, store, dispose } = harness();
-  dispose();
+  const { sections, tools, routes, store, disposeAll } = harness();
+  disposeAll();
   assert.equal(sections[0].disposed, true);
   assert.equal(tools[0].unregistered, true);
   assert.equal(routes[0].unregistered, true);
   assert.equal(store.source !== undefined, true);
+});
+
+test('routes and the tool are registered when the services appear later', () => {
+  const { fire, routes, tools, disposeAll } = harness({ autoInject: false });
+  assert.equal(routes.length, 0, 'nothing is registered at apply time');
+  assert.equal(tools.length, 0);
+
+  assert.equal(fire('webServer'), true);
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].path, '/__as', 'the prefix is the plugin route prefix');
+
+  assert.equal(fire('tools'), true);
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0].name, 'memory_save');
+  disposeAll();
+});
+
+test('a host without a web server warns instead of failing silently', () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith(), { log });
+  const plugin = createPlugin({ home }, { store, log });
+  // A host whose context has no `inject` at all: the plugin must warn and keep going.
+  const dispose = plugin.mount({ get: () => null, on: () => {} });
+  assert.match(log.text(), /no webServer service: the HTTP routes are not served/);
+  assert.equal(typeof plugin.promptFor('session-1').text, 'string');
+  dispose();
+});
+
+test('a resolved webServer without register() is a warning, not a crash', () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith(), { log });
+  const plugin = createPlugin({ home }, { store, log });
+  const dispose = plugin.mount({
+    get: () => null,
+    on: () => {},
+    inject(names, callback) {
+      callback({ webServer: {}, tools: {}, get: () => ({}) });
+    }
+  });
+  assert.match(log.text(), /webServer resolved without register/);
+  assert.match(log.text(), /tools service resolved without register/);
+  dispose();
+});
+
+test('im identity and the access mode are read from services that appear at mount time', () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(
+    stateWith({
+      rules: {
+        assistants: [{ bot_id: 'bot-1', assign: 'a-ada' }],
+        users: [{ bot_id: 'bot-1', assign: 'u-marish' }]
+      }
+    }),
+    { log }
+  );
+  const applied = [];
+  const session = { id: 'session-im', permission: 'danger-full-access' };
+  const plugin = createPlugin({ home }, { store, log });
+  const dispose = plugin.mount({
+    get(serviceName) {
+      if (serviceName === 'dshIm') {
+        return {
+          describeConversation: (sessionId) =>
+            sessionId === 'session-im'
+              ? { channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1', senderId: '777' }
+              : null
+        };
+      }
+      if (serviceName === 'permissionPresets') {
+        return {
+          names: ['danger-full-access', 'workspace-write'],
+          current: (target) => target.permission,
+          set: (target, preset) => {
+            target.permission = preset;
+            applied.push(preset);
+          }
+        };
+      }
+      if (serviceName === 'sessions') {
+        return { get: (id) => (id === 'session-im' ? session : null) };
+      }
+      return null;
+    },
+    on: () => {}
+  });
+
+  const resolved = plugin.resolver.forSession('session-im');
+  assert.equal(resolved.transport, 'im:telegram');
+  assert.equal(resolved.assistant.id, 'a-ada');
+  assert.equal(resolved.user.id, 'u-marish');
+
+  const outcome = plugin.applyPermission('session-im');
+  assert.equal(outcome.result, 'applied');
+  assert.deepEqual(applied, ['workspace-write'], 'the mode comes from the user persona');
+  dispose();
 });

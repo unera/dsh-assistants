@@ -100,9 +100,35 @@ export function createPlugin(config = {}, deps = {}) {
     defaultsFile: fileURLToPath(PACKAGE_DEFAULTS),
     log
   });
-  const identity = deps.identity ?? createIdentityResolver({ home: settings.home, log });
-  const resolver = createResolver({ store, identity, log });
-  const permission = deps.permission ?? createPermissionApplier({ log });
+  // Services are looked up lazily, on every use: at plugin apply time the host has
+  // usually not mounted them yet, and a value captured then would be null forever.
+  // `identityRef` / `permissionRef` are filled in by `mount`, which is the first
+  // moment a `ctx` exists at all.
+  let identity = deps.identity ?? null;
+  let permission = deps.permission ?? null;
+
+  const webOnly = { transport: 'web', botId: null, groupId: null, chatId: null, senderId: null, conversation: null };
+  const identityProxy = {
+    resolveSync(sessionId) {
+      return identity === null ? { ...webOnly } : identity.resolveSync(sessionId);
+    },
+    prefetch(sessionId) {
+      identity?.prefetch?.(sessionId);
+    },
+    forget(sessionId) {
+      identity?.forget?.(sessionId);
+    },
+    stop() {
+      identity?.stop?.();
+    }
+  };
+  const permissionProxy = {
+    available: () => (permission === null ? false : permission.available()),
+    catalogue: () => (permission === null ? [] : permission.catalogue()),
+    apply: (sessionId, preset) => (permission === null ? { result: 'error', reason: 'permission-applier-missing' } : permission.apply(sessionId, preset))
+  };
+
+  const resolver = createResolver({ store, identity: identityProxy, log });
   const routes = createRoutes({ store, resolver, memory, log });
 
   /** Parent pair of a subagent session, or null. */
@@ -130,7 +156,7 @@ export function createPlugin(config = {}, deps = {}) {
   /** Apply the virtual user's access mode to a session, once it is known. */
   function applyPermission(sessionId) {
     const resolved = resolver.forSession(sessionId);
-    const outcome = permission.apply(sessionId, resolved.user?.permission ?? null);
+    const outcome = permissionProxy.apply(sessionId, resolved.user?.permission ?? null);
     if (outcome.result === 'applied' || outcome.result === 'error') {
       log?.info?.(
         `[dsh-assistants] session=${sessionId} permission=${resolved.user?.permission ?? '-'} result=${outcome.result}` +
@@ -205,9 +231,13 @@ export function createPlugin(config = {}, deps = {}) {
     name,
     settings,
     store,
-    identity,
+    get identity() {
+      return identityProxy;
+    },
     resolver,
-    permission,
+    get permission() {
+      return permissionProxy;
+    },
     routes,
     promptFor,
     applyPermission,
@@ -216,6 +246,26 @@ export function createPlugin(config = {}, deps = {}) {
     /** Wire everything into the host. */
     mount(ctx) {
       const disposals = [];
+
+      // Bind the two lazily-resolved services to this host's context now that one
+      // exists. Both are optional: a host without them keeps working on defaults.
+      if (identity === null) {
+        identity = createIdentityResolver({
+          home: settings.home,
+          log,
+          resolveService: () => (typeof ctx?.get === 'function' ? ctx.get('dshIm') ?? null : null)
+        });
+      }
+      if (permission === null) {
+        permission = createPermissionApplier({
+          log,
+          resolveService: () => (typeof ctx?.get === 'function' ? ctx.get('permissionPresets') ?? null : null),
+          resolveSession: (sessionId) => {
+            const sessions = typeof ctx?.get === 'function' ? ctx.get('sessions') ?? null : null;
+            return typeof sessions?.get === 'function' ? sessions.get(sessionId) ?? null : null;
+          }
+        });
+      }
       const systemPrompt = typeof ctx?.get === 'function' ? ctx.get('systemPrompt') ?? null : null;
 
       if (systemPrompt !== null && typeof systemPrompt.section === 'function') {
@@ -252,7 +302,7 @@ export function createPlugin(config = {}, deps = {}) {
           const sessionId = sessionIdOf(agent);
           if (sessionId === null) return;
           try {
-            identity.prefetch(sessionId);
+            identityProxy.prefetch(sessionId);
             resolver.invalidate(sessionId);
             applyPermission(sessionId);
           } catch (error) {
@@ -263,7 +313,7 @@ export function createPlugin(config = {}, deps = {}) {
           const sessionId = sessionIdOf(session);
           if (sessionId !== null) {
             resolver.invalidate(sessionId);
-            identity.forget(sessionId);
+            identityProxy.forget(sessionId);
           }
         });
       }
@@ -275,39 +325,67 @@ export function createPlugin(config = {}, deps = {}) {
       // that already exist keep their mode (a person may have chosen it deliberately).
       disposals.push(() => resolver.invalidate());
 
-      // The model-facing tool.
-      const toolsService = typeof ctx?.get === 'function' ? ctx.get('tools') ?? null : null;
-      if (toolsService !== null && typeof toolsService.register === 'function') {
-        try {
-          const tool = memoryToolDefinition();
-          const unregister = toolsService.register(tool);
-          disposals.push(() => {
-            try {
-              unregister?.();
-            } catch {
-              // already unregistered
-            }
-          });
-        } catch (error) {
-          log?.warn?.(`[dsh-assistants] cannot register ${TOOL_NAME}: ${error.message}`);
-        }
-      } else {
-        log?.warn?.(`[dsh-assistants] no tools service: ${TOOL_NAME} is not available, memory stays readable over HTTP`);
-      }
-
-      // The HTTP surface (the card will use it later).
-      const server = typeof ctx?.get === 'function' ? ctx.get('webServer') ?? null : null;
-      if (server !== null && typeof server.register === 'function') {
-        const unregister = server.register({ kind: 'prefix', path: routes.prefix, handler: routes.handler });
-        disposals.push(() => {
+      // The model-facing tool. `inject` waits for the service instead of asking for
+      // it once at apply time, when the host has not mounted its tools yet.
+      if (deps.tools === undefined && typeof ctx?.inject === 'function') {
+        ctx.inject(['tools'], (toolCtx) => {
+          const toolsService = toolCtx?.tools ?? toolCtx?.get?.('tools') ?? null;
+          if (toolsService === null || typeof toolsService.register !== 'function') {
+            log?.warn?.(`[dsh-assistants] tools service resolved without register(): ${TOOL_NAME} is not available`);
+            return;
+          }
+          const register = () => toolsService.register(memoryToolDefinition());
           try {
-            unregister?.();
-          } catch {
-            // already unregistered
+            if (typeof toolCtx?.effect === 'function') {
+              toolCtx.effect(() => {
+                const unregister = register();
+                return () => {
+                  try {
+                    unregister?.();
+                  } catch {
+                    // already unregistered
+                  }
+                };
+              });
+            } else {
+              register();
+            }
+          } catch (error) {
+            log?.warn?.(`[dsh-assistants] cannot register ${TOOL_NAME}: ${error.message}`);
           }
         });
       } else {
-        log?.debug?.('[dsh-assistants] no webServer service: the HTTP routes are not served on this host');
+        log?.warn?.(`[dsh-assistants] cannot wait for the tools service: ${TOOL_NAME} is not available`);
+      }
+
+      // The HTTP surface (the card will use it later). Same reasoning as the tool:
+      // the web server appears after the plugin, so waiting for it is the only way
+      // the routes exist at all.
+      if (deps.webServer === undefined && typeof ctx?.inject === 'function') {
+        ctx.inject(['webServer'], (serverCtx) => {
+          const server = serverCtx?.webServer ?? serverCtx?.get?.('webServer') ?? null;
+          if (server === null || typeof server.register !== 'function') {
+            log?.warn?.('[dsh-assistants] webServer resolved without register(): the HTTP routes are not served');
+            return;
+          }
+          const register = () => server.register({ kind: 'prefix', path: routes.prefix, handler: routes.handler });
+          if (typeof serverCtx?.effect === 'function') {
+            serverCtx.effect(() => {
+              const unregister = register();
+              return () => {
+                try {
+                  unregister?.();
+                } catch {
+                  // already unregistered
+                }
+              };
+            });
+          } else {
+            register();
+          }
+        });
+      } else {
+        log?.warn?.('[dsh-assistants] no webServer service: the HTTP routes are not served on this host');
       }
 
       return () => {
@@ -326,7 +404,7 @@ export function createPlugin(config = {}, deps = {}) {
     /** Detach watchers (tests, profile reload). */
     stop() {
       store.stop();
-      identity.stop();
+      identityProxy.stop();
     }
   };
 
