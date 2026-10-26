@@ -49,6 +49,21 @@ test('role prompts are actually localized', () => {
   assert.notEqual(zh.prompt, en.prompt);
 });
 
+test('all localized role presets expose the same fields and all nine keys', () => {
+  const expectedFields = ['key', 'name', 'prompt', 'role'].sort();
+  const expectedKeys = new Set(ROLE_PRESET_KEYS);
+  for (const language of ['en', 'ru', 'zh']) {
+    const presets = rolePresets(language);
+    assert.deepEqual(presets.map((entry) => entry.key), ROLE_PRESET_KEYS, `${language} role order differs`);
+    assert.equal(new Set(presets.map((entry) => entry.key)).size, 9, `${language} role keys are not unique`);
+    assert.deepEqual(new Set(presets.map((entry) => entry.key)), expectedKeys, `${language} role set differs`);
+    for (const entry of presets) {
+      assert.deepEqual(Object.keys(entry).sort(), expectedFields, `${language}.${entry.key} fields differ`);
+      for (const field of expectedFields) assert.equal(typeof entry[field], 'string', `${language}.${entry.key}.${field} is not a string`);
+    }
+  }
+});
+
 test('applying a preset replaces name/prompt and generates a fresh icon', () => {
   const preset = rolePreset('programmer', 'ru');
   const original = { id: 'a-1', name: 'Old', icon: 'old', prompt: 'old prompt', permission: 'workspace-write' };

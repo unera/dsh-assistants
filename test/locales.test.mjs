@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DICTIONARIES, NS } from '../src/client/locales.js';
+import { ALIASES_LINES, NAME_LINES, ROLE_LINES, aliasesLines, nameLines, roleLines } from '../lib/prompt.mjs';
 
 const languages = Object.keys(DICTIONARIES);
 const keysOf = (dict) => Object.keys(dict).sort();
@@ -52,4 +53,34 @@ test('message keys referenced by the composer exist in all languages', () => {
       assert.ok(DICTIONARIES[language][key], `${language} misses ${key}`);
     }
   }
+});
+
+test('prompt identity and aliases locale tables have the same required shape', () => {
+  const tables = { name: NAME_LINES, role: ROLE_LINES, aliases: ALIASES_LINES };
+  for (const [kind, table] of Object.entries(tables)) {
+    assert.deepEqual(Object.keys(table).sort(), ['en', 'ru', 'zh'], `${kind} locale set differs`);
+    for (const language of ['en', 'ru', 'zh']) {
+      assert.deepEqual(Object.keys(table[language]).sort(), ['assistant', 'user'], `${kind}.${language} identity keys differ`);
+      assert.equal(typeof table[language].assistant, 'function');
+      assert.equal(typeof table[language].user, 'function');
+    }
+  }
+  assert.equal(typeof nameLines('ru').assistant, 'function');
+  assert.equal(typeof roleLines('en').user, 'function');
+  assert.equal(typeof aliasesLines('zh').assistant, 'function');
+});
+
+test('an unknown locale can retain extra dictionary keys through the locale copy and fallback', () => {
+  const extra = 'xx.extra.only';
+  const extended = {
+    ...DICTIONARIES,
+    xx: { ...DICTIONARIES.en, [extra]: 'kept' }
+  };
+  assert.equal(extended.xx[extra], 'kept');
+  assert.equal(extended.xx['persona.aliasesHint'], DICTIONARIES.en['persona.aliasesHint']);
+  // Prompt wording follows the existing unknown-language fallback without mutating xx.
+  assert.equal(nameLines('xx').assistant('Ada'), nameLines('ru').assistant('Ada'));
+  assert.equal(roleLines('xx').user('helper'), roleLines('ru').user('helper'));
+  assert.equal(aliasesLines('xx').assistant('Ada, Aда'), aliasesLines('ru').assistant('Ada, Aда'));
+  assert.equal(extended.xx[extra], 'kept');
 });
