@@ -5,18 +5,21 @@
 // parts that break silently in a browser, so they live where `node --test` can
 // reach them.
 
-/** Condition fields a rule may carry, in the order the form shows them. */
-export const CONDITION_FIELDS = Object.freeze([
-  'transport',
-  'bot_id',
-  'group_id',
-  'chat_id',
-  'sender_id',
-  'regexp'
-]);
+/** Condition fields the form shows. `regexp` is deliberately absent: the engine
+ * still supports it, but the interface has no field for it until we decide how it
+ * should read. */
+export const CONDITION_FIELDS = Object.freeze(['transport', 'bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id']);
 
-/** The transports the host knows how to report. */
-export const TRANSPORTS = Object.freeze(['web', 'im:telegram', 'im:discord', 'cron']);
+/** Only Telegram for now: the other transports stay in the engine, not in the UI. */
+export const TRANSPORTS = Object.freeze(['im:telegram']);
+
+/** The one transport whose sessions carry a message link worth pasting. */
+export const TELEGRAM = 'im:telegram';
+
+/** Whether the message-link box belongs on screen for this transport. */
+export function showsMessageLink(transport) {
+  return transport === TELEGRAM;
+}
 
 /** Access modes, in the order the form offers them. */
 export const PERMISSIONS = Object.freeze(['danger-full-access', 'workspace-write', 'read-only']);
@@ -36,7 +39,8 @@ const text = (value) => (typeof value === 'string' ? value.trim() : '');
  * @returns {{ok: boolean, rule: ?object, errors: string[]}}
  */
 export function validateRuleDraft(draft) {
-  const value = draft !== null && typeof draft === 'object' ? draft : {};
+  const value_ = draft !== null && typeof draft === 'object' ? draft : {};
+  const value = value_;
   const errors = [];
   const rule = {};
 
@@ -64,6 +68,28 @@ export function validateRuleDraft(draft) {
       continue;
     }
     rule[field] = raw;
+  }
+
+  // Fields the form does not show (today: `regexp`) are carried through untouched,
+  // so opening a rule in the UI and saving it does not silently drop a condition
+  // that somebody wrote earlier. The interface has no field for them yet, but the
+  // engine still understands them.
+  for (const [key, value] of Object.entries(value_)) {
+    if (key === 'assign' || key.startsWith('__')) continue;
+    if (CONDITION_FIELDS.includes(key)) continue;
+    const raw = text(value);
+    if (raw === '') continue;
+    if (key === 'regexp') {
+      try {
+        // eslint-disable-next-line no-new
+        new RegExp(raw);
+        rule.regexp = raw;
+      } catch {
+        errors.push('rule.regexpInvalid');
+      }
+      continue;
+    }
+    rule[key] = raw;
   }
 
   return { ok: errors.length === 0, rule: errors.length === 0 ? rule : null, errors };
@@ -186,4 +212,101 @@ export function newPersonaId(prefix, taken = []) {
     if (!used.has(candidate)) return candidate;
   }
   return `${prefix}-${Date.now().toString(36)}`;
+}
+
+/**
+ * Copy a persona under a fresh id. The copy keeps everything a person would want
+ * (prompt, notes, facts, access mode) and only changes the identity.
+ */
+export function duplicatePersona(persona, taken = [], suffix = 'copy') {
+  const source = persona ?? {};
+  const prefix = (text(source.id) || 'x').replace(/[^A-Za-z0-9_-].*$/, '').slice(0, 40) || 'x';
+  const base = `${prefix}-copy`;
+  const used = new Set(Array.isArray(taken) ? taken : []);
+  let id = base;
+  for (let attempt = 1; used.has(id) && attempt < 100; attempt += 1) id = `${base}-${attempt}`;
+  return {
+    ...source,
+    id,
+    name: `${text(source.name) || prefix} (${suffix})`
+  };
+}
+
+/** Fill one persona from the template, keeping its id (and nothing else). */
+export function restoreFromTemplate(persona, template) {
+  const current = persona ?? {};
+  const source = template ?? {};
+  return {
+    id: current.id,
+    name: text(source.name),
+    ...(source.icon !== undefined ? { icon: text(source.icon) } : {}),
+    prompt: typeof source.prompt === 'string' ? source.prompt : '',
+    ...(source.facts !== undefined ? { facts: typeof source.facts === 'string' ? source.facts : '' } : {}),
+    ...(source.notes !== undefined ? { notes: typeof source.notes === 'string' ? source.notes : '' } : {}),
+    ...(source.permission !== undefined ? { permission: text(source.permission) || null } : {})
+  };
+}
+
+/**
+ * What an export file contains: personas and the rules that place them. Sessions,
+ * overrides and memory stay on the host — an export is configuration, not state.
+ */
+export function exportPayload(state) {
+  const value = state ?? {};
+  return {
+    format: 'dsh-assistants',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    assistants: Array.isArray(value.assistants) ? value.assistants : [],
+    users: Array.isArray(value.users) ? value.users : [],
+    rules: {
+      assistants: Array.isArray(value.rules?.assistants) ? value.rules.assistants : [],
+      users: Array.isArray(value.rules?.users) ? value.rules.users : []
+    },
+    defaults: {
+      assistant: value.defaults?.assistant ?? null,
+      user: value.defaults?.user ?? null
+    }
+  };
+}
+
+/**
+ * Read an export file back. Anything that is not this plugin's configuration is
+ * refused with a reason instead of being half-applied.
+ */
+export function parseImport(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return { ok: false, reason: 'import.empty' };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, reason: 'import.notJson' };
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, reason: 'import.notObject' };
+  }
+  if (parsed.format !== undefined && parsed.format !== 'dsh-assistants') {
+    return { ok: false, reason: 'import.foreign' };
+  }
+  const assistants = Array.isArray(parsed.assistants) ? parsed.assistants : null;
+  const users = Array.isArray(parsed.users) ? parsed.users : null;
+  if (assistants === null && users === null) return { ok: false, reason: 'import.nothing' };
+  return {
+    ok: true,
+    value: {
+      assistants: assistants ?? undefined,
+      users: users ?? undefined,
+      rules:
+        parsed.rules !== undefined && parsed.rules !== null
+          ? {
+              assistants: Array.isArray(parsed.rules.assistants) ? parsed.rules.assistants : [],
+              users: Array.isArray(parsed.rules.users) ? parsed.rules.users : []
+            }
+          : undefined,
+      defaults:
+        parsed.defaults !== undefined && parsed.defaults !== null
+          ? { assistant: parsed.defaults.assistant ?? null, user: parsed.defaults.user ?? null }
+          : undefined
+    }
+  };
 }

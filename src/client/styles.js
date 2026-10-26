@@ -13,6 +13,15 @@ export const CSS = `
 .da-tab { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 999px; color: inherit; cursor: pointer; padding: 4px 12px; }
 .da-tab--active { background: rgba(127,127,127,.18); }
 .da-section { display: flex; flex-direction: column; gap: 10px; }
+.da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex-direction: column; }
+.da-list__tools { align-items: center; border-bottom: 1px solid rgba(127,127,127,.25); display: flex; gap: 2px; padding: 4px 6px; }
+.da-list__items { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; max-height: 180px; overflow: auto; }
+.da-item { align-items: center; background: transparent; border: 1px solid transparent; border-radius: 8px; color: inherit; cursor: pointer; display: flex; gap: 6px; padding: 4px 10px; }
+.da-item:hover { background: rgba(127,127,127,.1); }
+.da-item--active { border-color: rgba(127,127,127,.5); background: rgba(127,127,127,.15); }
+.da-item__icon { font-size: 15px; }
+.da-item__name { font-size: 13px; white-space: nowrap; }
+.da-button--icon { min-width: 28px; padding: 4px 8px; }
 .da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .da-card__head { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .da-card__head code { opacity: .6; font-size: 11px; }

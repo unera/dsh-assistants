@@ -2,12 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  CONDITION_FIELDS,
+  TRANSPORTS,
   buildSavePayload,
+  duplicatePersona,
+  exportPayload,
   moveItem,
   newPersonaId,
   parseChatLink,
+  parseImport,
   personaLabel,
   removeItem,
+  restoreFromTemplate,
+  showsMessageLink,
   validateRuleDraft
 } from '../src/client/format.js';
 
@@ -17,11 +24,17 @@ test('a rule with an assign and one condition validates into the host shape', ()
   assert.deepEqual(result.rule, { assign: 'u-marish', bot_id: 'bot-1', transport: 'im:telegram' });
 });
 
-test('an empty assign, a bad id, a broken regexp and an unknown transport are named', () => {
+test('an empty assign, a bad id and an unknown transport are named', () => {
   assert.deepEqual(validateRuleDraft({}).errors, ['rule.assignRequired']);
   assert.deepEqual(validateRuleDraft({ assign: 'bad id!' }).errors, ['rule.assignInvalid']);
-  assert.deepEqual(validateRuleDraft({ assign: 'u-1', regexp: '([' }).errors, ['rule.regexpInvalid']);
   assert.deepEqual(validateRuleDraft({ assign: 'u-1', transport: 'carrier-pigeon' }).errors, ['rule.transportInvalid']);
+});
+
+test('a regexp the form does not show is carried through, and still validated', () => {
+  const kept = validateRuleDraft({ assign: 'u-1', regexp: '^group:-100' });
+  assert.equal(kept.ok, true);
+  assert.equal(kept.rule.regexp, '^group:-100');
+  assert.deepEqual(validateRuleDraft({ assign: 'u-1', regexp: '([' }).errors, ['rule.regexpInvalid']);
 });
 
 test('a rule with only an assign is a valid default rule', () => {
@@ -96,4 +109,79 @@ test('a persona label shows the icon when there is one', () => {
   assert.equal(personaLabel({ id: 'a-1', name: 'Кеша', icon: '🦜' }), '🦜 Кеша');
   assert.equal(personaLabel({ id: 'a-1', name: 'Кеша' }), 'Кеша');
   assert.equal(personaLabel(null), '');
+});
+
+test('duplicating a persona keeps its content and gives it a new id', () => {
+  const source = { id: 'a-kesha', name: 'Кеша', icon: '🦜', prompt: 'Ты Кеша.', notes: 'n' };
+  const copy = duplicatePersona(source, ['a-kesha', 'a-kesha-copy'], 'копия');
+  assert.notEqual(copy.id, 'a-kesha');
+  assert.equal(copy.prompt, 'Ты Кеша.');
+  assert.equal(copy.icon, '🦜');
+  assert.match(copy.name, /\(копия\)$/);
+  const taken = new Set(['a-kesha', 'a-kesha-copy', 'a-kesha-copy-1']);
+  assert.equal(taken.has(duplicatePersona(source, [...taken], 'копия').id), false);
+});
+
+test('restore fills one persona from the template and keeps its id', () => {
+  const current = { id: 'a-kesha', name: 'Старое', icon: '🦜', prompt: 'старый', notes: 'старые' };
+  const restored = restoreFromTemplate(current, { name: 'Новый', icon: '🤖', prompt: '', notes: '' });
+  assert.deepEqual(restored, { id: 'a-kesha', name: 'Новый', icon: '🤖', prompt: '', notes: '' });
+});
+
+test('restore only touches the fields the template has', () => {
+  const user = { id: 'u-1', name: 'Старое', prompt: 'p', facts: 'f', permission: 'read-only' };
+  const restored = restoreFromTemplate(user, { name: 'Новый', prompt: '', facts: '' });
+  assert.equal(restored.permission, undefined, 'a template without permission leaves no permission');
+  assert.equal(restored.id, 'u-1');
+});
+
+test('an export carries configuration, not sessions or memory', () => {
+  const payload = exportPayload({
+    assistants: [{ id: 'a-1' }],
+    users: [{ id: 'u-1' }],
+    rules: { assistants: [{ assign: 'a-1' }], users: [] },
+    defaults: { assistant: 'a-1', user: 'u-1' },
+    sessions: { s: {} },
+    memory: { 'au:a-1:u-1': [{ id: 'm' }] }
+  });
+  assert.equal(payload.format, 'dsh-assistants');
+  assert.equal('sessions' in payload, false);
+  assert.equal('memory' in payload, false);
+  assert.equal(payload.assistants.length, 1);
+  assert.equal(payload.rules.assistants[0].assign, 'a-1');
+});
+
+test('an import is refused with a reason when it is not ours', () => {
+  assert.equal(parseImport('').reason, 'import.empty');
+  assert.equal(parseImport('{oops').reason, 'import.notJson');
+  assert.equal(parseImport('[]').reason, 'import.notObject');
+  assert.equal(parseImport('{"format":"other"}').reason, 'import.foreign');
+  assert.equal(parseImport('{"format":"dsh-assistants"}').reason, 'import.nothing');
+});
+
+test('an import round-trips what an export wrote', () => {
+  const source = {
+    assistants: [{ id: 'a-1', name: 'A', prompt: 'p', notes: 'n' }],
+    users: [{ id: 'u-1', name: 'U', prompt: '', facts: 'f', permission: 'read-only' }],
+    rules: { assistants: [{ assign: 'a-1' }], users: [] },
+    defaults: { assistant: 'a-1', user: 'u-1' }
+  };
+  const parsed = parseImport(JSON.stringify(exportPayload(source)));
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.value.assistants, source.assistants);
+  assert.deepEqual(parsed.value.users, source.users);
+  assert.deepEqual(parsed.value.rules, source.rules);
+});
+
+test('only telegram shows the message-link box', () => {
+  assert.equal(showsMessageLink('im:telegram'), true);
+  assert.equal(showsMessageLink(''), false);
+  assert.equal(showsMessageLink(undefined), false);
+  assert.equal(showsMessageLink('web'), false);
+  assert.deepEqual([...TRANSPORTS], ['im:telegram']);
+});
+
+test('the form has no regexp field any more', () => {
+  assert.equal(CONDITION_FIELDS.includes('regexp'), false);
+  assert.equal(CONDITION_FIELDS.includes('thread_id'), true);
 });

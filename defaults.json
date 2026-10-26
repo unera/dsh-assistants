@@ -11,5 +11,19 @@
     "user": null
   },
   "sessions": {},
-  "memory": {}
+  "memory": {},
+  "template": {
+    "assistant": {
+      "name": "Новый ассистент",
+      "icon": "🤖",
+      "prompt": "",
+      "notes": ""
+    },
+    "user": {
+      "name": "Новый пользователь",
+      "prompt": "",
+      "facts": "",
+      "permission": "workspace-write"
+    }
+  }
 }
