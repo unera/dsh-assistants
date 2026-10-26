@@ -256,3 +256,20 @@ test('an unknown assistant is a 404, and a subagent parameter changes nothing', 
   assert.equal(withSub.json.text, plain.json.text, 'the preview has no subagent mode any more');
   assert.doesNotMatch(withSub.json.text, /субагент/);
 });
+
+test('saving a memory list from the page keeps its order on disk', async () => {
+  const { routes, store } = harness();
+  store.addMemory('au:a-kesha:u-unera', 'первое');
+  store.addMemory('au:a-kesha:u-unera', 'второе');
+  const rows = store.memoryOf('au:a-kesha:u-unera');
+  const reordered = [
+    { id: rows[1].id, text: rows[1].text, at: rows[1].at },
+    { id: rows[0].id, text: 'первое (правка)', at: rows[0].at }
+  ];
+  const answer = await call(routes.handler, 'POST', '/__as/save', { memory: { 'au:a-kesha:u-unera': reordered } });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(store.memoryOf('au:a-kesha:u-unera').map((row) => row.text), [
+    rows[1].text,
+    'первое (правка)'
+  ]);
+});

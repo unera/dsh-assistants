@@ -5,7 +5,7 @@
 // browser: a field change makes a tab dirty, choosing another entry does not, and a
 // save clears everything at once.
 
-import { buildSavePayload } from './format.js';
+import { buildSavePayload, memoryPayload } from './format.js';
 
 /** The four collections the page can change, in tab order. */
 export const COLLECTIONS = Object.freeze([
@@ -16,7 +16,7 @@ export const COLLECTIONS = Object.freeze([
 ]);
 
 /** A draft with nothing edited. */
-export const EMPTY_DRAFT = Object.freeze({ assistants: null, users: null, rules: null });
+export const EMPTY_DRAFT = Object.freeze({ assistants: null, users: null, rules: null, memory: null });
 
 const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
@@ -43,6 +43,9 @@ export function changedTabs(baseline, draft) {
     if (!same(base.rules?.assistants, edited.rules?.assistants)) changed.push('rulesAssistants');
     if (!same(base.rules?.users, edited.rules?.users)) changed.push('rulesUsers');
   }
+  if (edited.memory !== null && edited.memory !== undefined && !same(base.memory, edited.memory)) {
+    changed.push('memory');
+  }
   return changed;
 }
 
@@ -60,19 +63,24 @@ export function effective(baseline, draft) {
     defaults: {
       assistant: base.defaults?.assistant ?? null,
       user: base.defaults?.user ?? null
-    }
+    },
+    memory: edited.memory ?? base.memory ?? {}
   };
 }
 
 /** One payload with all four collections, ready for `POST /__as/save`. */
 export function fullPayload(baseline, draft) {
   const values = effective(baseline, draft);
-  return buildSavePayload({
+  const payload = buildSavePayload({
     assistants: values.assistants,
     users: values.users,
     rules: values.rules,
     defaults: values.defaults
   });
+  // The memory lists are edited in place (order, text), so they travel with the same
+  // save; without them a reorder would be lost on the next reload.
+  payload.memory = memoryPayload(values.memory);
+  return payload;
 }
 
 /** Does any tab have unsaved changes? */

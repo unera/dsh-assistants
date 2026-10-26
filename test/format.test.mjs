@@ -9,8 +9,12 @@ import {
   duplicatePersona,
   exportPayload,
   innerPanel,
+  editMemoryRow,
+  memoryPayload,
+  memoryRows,
   moveItem,
   newPersonaId,
+  removeMemoryRow,
   parseChatLink,
   parseImport,
   personaLabel,
@@ -427,4 +431,35 @@ test('only the selected inner panel is rendered, and users have just one', () =>
   assert.equal(innerPanel('preview', false), 'preview');
   assert.equal(innerPanel('preview', true), 'details', 'a virtual user has no prompt preview');
   assert.equal(innerPanel(undefined, false), 'details');
+});
+
+test('memory rows can be reordered, edited and removed without touching the others', () => {
+  const rows = [
+    { id: 'm1', text: 'первое' },
+    { id: 'm2', text: 'второе' },
+    { id: 'm3', text: 'третье' }
+  ];
+  assert.deepEqual(moveItem(rows, 0, 2).map((row) => row.id), ['m2', 'm3', 'm1']);
+  assert.deepEqual(editMemoryRow(rows, 1, 'новый текст').map((row) => row.text), ['первое', 'новый текст', 'третье']);
+  assert.deepEqual(removeMemoryRow(rows, 0).map((row) => row.id), ['m2', 'm3']);
+  assert.equal(editMemoryRow(rows, 9, 'x'), rows, 'an out-of-range edit is a no-op');
+  assert.equal(removeMemoryRow(rows, -1), rows);
+});
+
+test('the memory payload drops empty lists and keeps the order', () => {
+  const payload = memoryPayload({
+    'au:a-1:u-1': [{ id: 'm2', text: ' второе ', at: 2 }, { id: 'm1', text: 'первое', at: 1 }],
+    'ua:u-1:a-1': []
+  });
+  assert.deepEqual(Object.keys(payload), ['au:a-1:u-1'], 'an empty bucket is not sent');
+  assert.deepEqual(payload['au:a-1:u-1'].map((row) => row.text), ['второе', 'первое']);
+  assert.deepEqual(memoryRows({ 'au:a-1:u-1': payload['au:a-1:u-1'] }, 'au:a-1:u-1').length, 2);
+  assert.deepEqual(memoryRows({}, 'nope'), [], 'a missing key is an empty list, never undefined');
+});
+
+test('the three inner panels are chosen one at a time, in order', () => {
+  assert.equal(innerPanel('details', false), 'details');
+  assert.equal(innerPanel('memory', false), 'memory');
+  assert.equal(innerPanel('preview', false), 'preview');
+  assert.equal(innerPanel('memory', true), 'details', 'a virtual user has no tabs');
 });

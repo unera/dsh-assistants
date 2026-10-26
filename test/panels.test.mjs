@@ -83,7 +83,7 @@ function expand(node, depth = 0) {
 const assistant = { id: 'a-1', name: 'Кеша', icon: '🦜', prompt: 'Ты Кеша.' };
 const user = { id: 'u-1', name: 'UNera', prompt: 'Программист.', permission: 'danger-full-access' };
 
-function propsFor({ isUserScreen, list }) {
+function propsFor({ isUserScreen, list, memory }) {
   return {
     t: (key) => key,
     list,
@@ -95,7 +95,9 @@ function propsFor({ isUserScreen, list }) {
     title: isUserScreen ? 'Пользователи' : 'Ассистенты',
     saveSlot: null,
     assistants: [assistant],
-    users: [user]
+    users: [user],
+    memory: memory ?? {},
+    onMemoryChange: () => {}
   };
 }
 
@@ -103,6 +105,17 @@ const scenarios = [
   { name: 'assistant, details tab', seq: [0, 'details', ''], isUserScreen: false, list: [assistant] },
   { name: 'assistant, preview tab', seq: [0, 'preview', ''], isUserScreen: false, list: [assistant] },
   { name: 'assistant, preview with a user', seq: [0, 'preview', 'u-1'], isUserScreen: false, list: [assistant] },
+  { name: 'assistant, memory tab, empty', seq: [0, 'memory', 'u-1'], isUserScreen: false, list: [assistant], memory: {} },
+  {
+    name: 'assistant, memory tab with rows',
+    seq: [0, 'memory', 'u-1'],
+    isUserScreen: false,
+    list: [assistant],
+    memory: {
+      'au:a-1:u-1': [{ id: 'm1', text: 'факт о человеке', at: 1 }],
+      'ua:u-1:a-1': [{ id: 'm2', text: 'как отвечать', at: 2 }]
+    }
+  },
   { name: 'virtual user, details', seq: [0, 'details', ''], isUserScreen: true, list: [user] }
 ];
 

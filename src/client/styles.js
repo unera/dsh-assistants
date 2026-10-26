@@ -53,6 +53,19 @@ export const CSS = `
 /* Save button and its status: one under the other, its own width. */
 .da-save { align-items: center; display: flex; flex-direction: column; gap: 4px; }
 .da-save .da-button { width: auto; white-space: nowrap; }
+.da-memory { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
+.da-memcols { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); min-height: 0; overflow: auto; }
+.da-memcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.da-memcol__title { font-size: 12px; font-weight: 600; margin: 0; opacity: .85; }
+.da-memcol__empty { border: 1px dashed rgba(127,127,127,.35); border-radius: 8px; padding: 8px; }
+.da-memrow { align-items: stretch; border: 1px solid rgba(127,127,127,.25); border-radius: 8px; display: flex; gap: 6px; padding: 6px; }
+.da-memrow__order, .da-memrow__tools { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; }
+.da-button--square { height: 26px; min-width: 26px; padding: 0; width: 26px; }
+.da-memrow__body { flex: 1 1 auto; min-width: 0; }
+.da-memrow__text { font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.da-memrow__edit { display: flex; flex-direction: column; gap: 6px; }
+.da-memrow__edit .da-area { min-height: 100px; }
+.da-memrow__actions { display: flex; gap: 6px; justify-content: flex-end; }
 .da-inner-tabs { border-bottom: 1px solid rgba(127,127,127,.35); display: flex; gap: 3px; margin-bottom: 4px; }
 .da-preview { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
 /* The details panel is a column too, so its growing field cannot push past the card. */

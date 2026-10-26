@@ -8,6 +8,7 @@
 // `dirty.js`), so edits made on one tab are never lost by saving another.
 
 import { createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { aboutUserKey, forUserKey } from './memoryKeys.js';
 import {
   CONDITION_FIELDS,
   PERMISSIONS,
@@ -19,7 +20,10 @@ import {
   newPersonaId,
   parseChatLink,
   parseImport,
+  editMemoryRow,
   innerPanel,
+  memoryRows,
+  removeMemoryRow,
   removeItem,
   restoreFromTemplate,
   withRuleKeys,
@@ -233,6 +237,160 @@ function Tabs({ tabs, active, onPick, label, leftLabel, rightLabel }) {
   );
 }
 
+/** One memory row: the text, four square buttons, and in-place editing. */
+function MemoryRow({ t, row, index, count, editing, onStartEdit, onCancelEdit, onSaveText, onMove, onRemove }) {
+  const [draft, setDraft] = useState(row?.text ?? '');
+  return h(
+    'div',
+    { className: 'da-memrow' },
+    h(
+      'div',
+      { className: 'da-memrow__order' },
+      h('button', {
+        type: 'button',
+        className: 'da-button da-button--icon da-button--square',
+        title: t('common.up'),
+        'aria-label': t('common.up'),
+        disabled: index === 0,
+        onClick: () => onMove(index - 1)
+      }, '↑'),
+      h('button', {
+        type: 'button',
+        className: 'da-button da-button--icon da-button--square',
+        title: t('common.down'),
+        'aria-label': t('common.down'),
+        disabled: index === count - 1,
+        onClick: () => onMove(index + 1)
+      }, '↓')
+    ),
+    h(
+      'div',
+      { className: 'da-memrow__body' },
+      editing
+        ? h(
+            'div',
+            { className: 'da-memrow__edit' },
+            h('textarea', {
+              className: 'da-area',
+              rows: 5,
+              value: draft,
+              onChange: (event) => setDraft(event.target.value)
+            }),
+            h(
+              'div',
+              { className: 'da-memrow__actions' },
+              h('button', { type: 'button', className: 'da-button', onClick: () => onSaveText(draft) }, t('common.save')),
+              h('button', { type: 'button', className: 'da-button', onClick: onCancelEdit }, t('common.cancel'))
+            )
+          )
+        : h('span', { className: 'da-memrow__text' }, row?.text ?? '')
+    ),
+    h(
+      'div',
+      { className: 'da-memrow__tools' },
+      h('button', {
+        type: 'button',
+        className: 'da-button da-button--icon da-button--square',
+        title: t('memory.edit'),
+        'aria-label': t('memory.edit'),
+        disabled: editing,
+        // Editing another row cancels this one first: only one editor at a time.
+        onClick: () => onStartEdit(index)
+      }, '✎'),
+      h('button', {
+        type: 'button',
+        className: 'da-button da-button--icon da-button--square',
+        title: t('common.remove'),
+        'aria-label': t('common.remove'),
+        onClick: () => onRemove(index)
+      }, '✕')
+    )
+  );
+}
+
+/** The memory tab: two columns of pair memory for the chosen user. */
+function MemoryPanel({ t, assistant, users, userId, onUserChange, memory, onChange }) {
+  const [editing, setEditing] = useState(null);
+
+  const user = users.find((entry) => entry.id === userId) ?? null;
+  const aboutKey = user === null ? null : aboutUserKey(assistant?.id, user.id);
+  const forKey = user === null ? null : forUserKey(assistant?.id, user.id);
+
+  const rowsOf = (key) => (key === null ? [] : memoryRows(memory, key));
+
+  const setRows = (key, rows) => {
+    if (key === null) return;
+    const next = { ...memory };
+    if (rows.length === 0) delete next[key];
+    else next[key] = rows;
+    onChange(next);
+  };
+
+  const column = (kind, title, key) => {
+    const rows = rowsOf(key);
+    return h(
+      'section',
+      { className: 'da-memcol' },
+      h('h3', { className: 'da-memcol__title' }, title),
+      rows.length === 0
+        ? h(
+            'div',
+            { className: 'da-memcol__empty' },
+            h('p', { className: 'da-hint' }, t('memory.empty')),
+            h('p', { className: 'da-hint' }, t('memory.emptyHint'))
+          )
+        : rows.map((row, index) =>
+            h(MemoryRow, {
+              key: row.id ?? `${kind}-${index}`,
+              t,
+              row,
+              index,
+              count: rows.length,
+              editing: editing !== null && editing.kind === kind && editing.index === index,
+              onStartEdit: (at) => setEditing({ kind, index: at }),
+              onCancelEdit: () => setEditing(null),
+              onSaveText: (text) => {
+                setRows(key, editMemoryRow(rows, index, text));
+                setEditing(null);
+              },
+              onMove: (to) => {
+                setEditing(null);
+                setRows(key, moveItem(rows, index, to));
+              },
+              onRemove: (at) => {
+                setEditing(null);
+                setRows(key, removeMemoryRow(rows, at));
+              }
+            })
+          )
+    );
+  };
+
+  return h(
+    'div',
+    { className: 'da-memory' },
+    h(
+      'div',
+      { className: 'da-preview__selects' },
+      field(
+        t('preview.forUser'),
+        h(
+          'select',
+          { className: 'da-input', value: userId, onChange: (event) => onUserChange(event.target.value) },
+          h('option', { key: '__none', value: '' }, t('preview.noUser')),
+          ...users.map((entry) => h('option', { key: entry.id, value: entry.id }, entry.name || entry.id))
+        )
+      )
+    ),
+    h(
+      'div',
+      { className: 'da-memcols' },
+      column('forUser', t('memory.forUser'), forKey),
+      column('aboutUser', t('memory.aboutUser'), aboutKey)
+    )
+  );
+}
+
 /** The second inner tab of an assistant: what the model would actually see. */
 function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => {} }) {
   const [text, setText] = useState('');
@@ -315,7 +473,9 @@ export function PersonaScreen(props) {
     title = '',
     saveSlot = null,
     assistants = [],
-    users = []
+    users = [],
+    memory = {},
+    onMemoryChange = () => {}
   } = props;
   const [selected, setSelected] = useState(0);
   // Assistants have a second inner tab: the prompt the pair would actually get.
@@ -444,6 +604,7 @@ export function PersonaScreen(props) {
                 { className: 'da-inner-tabs', role: 'tablist', 'aria-label': title },
                 ...[
                   { id: 'details', label: t('tabs.details') },
+                  { id: 'memory', label: t('tabs.memory') },
                   { id: 'preview', label: t('tabs.preview') }
                 ].map((entry) =>
                   h(
@@ -461,7 +622,17 @@ export function PersonaScreen(props) {
                 )
               ),
           // Exactly one panel is rendered: the other is not hidden, it is absent.
-          innerPanel(inner, isUserScreen) === 'preview'
+          innerPanel(inner, isUserScreen) === 'memory'
+            ? h(MemoryPanel, {
+                t,
+                assistant: current,
+                users,
+                userId: previewUser,
+                onUserChange: setPreviewUser,
+                memory,
+                onChange: onMemoryChange
+              })
+            : innerPanel(inner, isUserScreen) === 'preview'
             ? h(PromptPreview, {
                 t,
                 assistant: current,
@@ -676,6 +847,7 @@ export function AssistantsPage(props) {
   const [rules, setRules] = useState(null);
   const [status, setStatus] = useState(null);
   const [extraBots, setExtraBots] = useState([]);
+  const [memory, setMemory] = useState(null);
   const [extraBotsAvailable, setExtraBotsAvailable] = useState(false);
 
   const assistantsView = assistants ?? data.assistants;
@@ -702,13 +874,14 @@ export function AssistantsPage(props) {
   const saveEverything = async () => {
     setStatus({ kind: 'busy', text: translate('common.saving') });
     try {
-      const answer = await save(fullPayload(data, { assistants, users, rules }));
+      const answer = await save(fullPayload(data, { assistants, users, rules, memory }));
       const problems = Array.isArray(answer?.problems) ? answer.problems : [];
       if (problems.length === 0) {
         setStatus({ kind: 'ok', text: translate('common.saved') });
         setAssistants(null);
         setUsers(null);
         setRules(null);
+        setMemory(null);
       } else {
         setStatus({ kind: 'warn', text: problems.slice(0, 3).join('; ') });
       }
@@ -774,6 +947,11 @@ export function AssistantsPage(props) {
     clearStatus();
     setRules(next);
   };
+  const changeMemory = (next) => {
+    clearStatus();
+    setMemory(next);
+  };
+  const memoryView = memory ?? data.memory;
 
   // The transport and bot lists are derived from whatever `/__as/state` last said, so
   // a page opened before a bot was configured would keep showing the old set. Refetch
@@ -812,7 +990,7 @@ export function AssistantsPage(props) {
     return h('div', { className: 'da-page da-page--error' }, `${translate('common.error')}: ${error}`);
   }
 
-  const changed = changedTabs(data, { assistants, users, rules });
+  const changed = changedTabs(data, { assistants, users, rules, memory });
   const dirty = changed.length > 0;
   const saveSlot = h(
     'div',
@@ -844,6 +1022,8 @@ export function AssistantsPage(props) {
           saveSlot,
           assistants: assistantsView,
           users: usersView,
+          memory: memoryView,
+          onMemoryChange: changeMemory,
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,

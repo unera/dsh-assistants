@@ -549,5 +549,41 @@ export function botsForState(stateBots, fallback = null) {
  */
 export function innerPanel(inner, isUserScreen = false) {
   if (isUserScreen) return 'details';
-  return inner === 'preview' ? 'preview' : 'details';
+  if (inner === 'preview') return 'preview';
+  return inner === 'memory' ? 'memory' : 'details';
+}
+
+/** The memory map as the host stores it: pair key -> ordered rows. */
+export function memoryPayload(memory) {
+  const source = memory !== null && typeof memory === 'object' ? memory : {};
+  const out = {};
+  for (const [key, rows] of Object.entries(source)) {
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    out[key] = rows.map((row) => ({
+      id: typeof row?.id === 'string' ? row.id : undefined,
+      text: typeof row?.text === 'string' ? row.text.trim() : '',
+      at: Number.isFinite(row?.at) ? row.at : undefined
+    }));
+  }
+  return out;
+}
+
+/** Rows of one pair, or an empty list: the page never handles `undefined` rows. */
+export function memoryRows(memory, key) {
+  const rows = memory !== null && typeof memory === 'object' ? memory[key] : null;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** Replace one row's text, keeping its id and position. */
+export function editMemoryRow(rows, index, text) {
+  const source = Array.isArray(rows) ? rows : [];
+  if (index < 0 || index >= source.length) return source;
+  return source.map((row, at) => (at === index ? { ...row, text } : row));
+}
+
+/** Remove one row. */
+export function removeMemoryRow(rows, index) {
+  const source = Array.isArray(rows) ? rows : [];
+  if (index < 0 || index >= source.length) return source;
+  return source.filter((_row, at) => at !== index);
 }

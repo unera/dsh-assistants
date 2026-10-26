@@ -56,7 +56,7 @@ test('the payload carries all four collections at once', () => {
   assert.equal(payload.rules.assistants.length, 1);
   assert.equal(payload.rules.users.length, 1);
   assert.deepEqual(payload.defaults, { assistant: 'a-1', user: 'u-1' });
-  assert.deepEqual(Object.keys(payload).sort(), ['assistants', 'defaults', 'rules', 'users']);
+  assert.deepEqual(Object.keys(payload).sort(), ['assistants', 'defaults', 'memory', 'rules', 'users']);
 });
 
 test('an untouched collection is sent as the host has it, so a save never erases it', () => {
@@ -65,3 +65,35 @@ test('an untouched collection is sent as the host has it, so a save never erases
   assert.equal(payload.users.length, 1);
   assert.equal(payload.rules.users.length, 1);
 });
+
+test('editing memory marks the page dirty and travels in the same payload', () => {
+  const baseline = { ...baselineState(), memory: { 'au:a-1:u-1': [{ id: 'm1', text: 'старое', at: 1 }] } };
+  const edited = {
+    ...EMPTY_DRAFT,
+    memory: { 'au:a-1:u-1': [{ id: 'm1', text: 'новое', at: 1 }] }
+  };
+  assert.deepEqual(changedTabs(baseline, edited), ['memory']);
+  assert.equal(isDirty(baseline, edited), true);
+  const payload = fullPayload(baseline, edited);
+  assert.equal(payload.memory['au:a-1:u-1'][0].text, 'новое');
+});
+
+test('a reorder inside one column is a change, and the order is what gets sent', () => {
+  const rows = [
+    { id: 'm1', text: 'первое', at: 1 },
+    { id: 'm2', text: 'второе', at: 2 }
+  ];
+  const baseline = { ...baselineState(), memory: { 'ua:u-1:a-1': rows } };
+  const moved = { ...EMPTY_DRAFT, memory: { 'ua:u-1:a-1': [rows[1], rows[0]] } };
+  assert.deepEqual(changedTabs(baseline, moved), ['memory']);
+  assert.deepEqual(fullPayload(baseline, moved).memory['ua:u-1:a-1'].map((row) => row.id), ['m2', 'm1']);
+});
+
+function baselineState() {
+  return {
+    assistants: [{ id: 'a-1', name: 'Кеша' }],
+    users: [{ id: 'u-1', name: 'UNera' }],
+    rules: { assistants: [], users: [] },
+    defaults: { assistant: 'a-1', user: 'u-1' }
+  };
+}
