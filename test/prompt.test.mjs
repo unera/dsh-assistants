@@ -150,3 +150,9 @@ test('the name line is translated, ru by default', () => {
   assert.match(renderPrompt({ assistant: { name: 'X', prompt: '' }, language: 'zh' }).text, /你的名字是 X/);
   assert.match(renderPrompt({ assistant: { name: 'X', prompt: '' }, language: 'xx' }).text, /Твоё имя — X/);
 });
+
+
+test('the renderer no longer has a subagent note', () => {
+  const withOption = renderPrompt({ assistant: { name: 'Кеша', prompt: 'x' }, subagentOf: 'Ада' });
+  assert.doesNotMatch(withOption.text, /субагент/);
+});

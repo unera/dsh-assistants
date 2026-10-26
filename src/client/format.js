@@ -540,3 +540,14 @@ export function botsForState(stateBots, fallback = null) {
   }
   return { bots: [], available: false, needsRequest: true };
 }
+
+/**
+ * Which inner panel an assistant card shows right now.
+ *
+ * One panel at a time: the inactive one is not rendered at all, so nothing from the
+ * details form can stay in the flow under the preview.
+ */
+export function innerPanel(inner, isUserScreen = false) {
+  if (isUserScreen) return 'details';
+  return inner === 'preview' ? 'preview' : 'details';
+}

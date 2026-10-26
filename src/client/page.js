@@ -19,6 +19,7 @@ import {
   newPersonaId,
   parseChatLink,
   parseImport,
+  innerPanel,
   removeItem,
   restoreFromTemplate,
   withRuleKeys,
@@ -233,9 +234,7 @@ function Tabs({ tabs, active, onPick, label, leftLabel, rightLabel }) {
 }
 
 /** The second inner tab of an assistant: what the model would actually see. */
-function PromptPreview({ t, assistant, assistants, users }) {
-  const [userId, setUserId] = useState('');
-  const [subagentId, setSubagentId] = useState('');
+function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => {} }) {
   const [text, setText] = useState('');
   const [parts, setParts] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -245,7 +244,7 @@ function PromptPreview({ t, assistant, assistants, users }) {
     if (assistant?.id === undefined) return undefined;
     let alive = true;
     setBusy(true);
-    getPreview({ assistant: assistant.id, user: userId, subagent: subagentId })
+    getPreview({ assistant: assistant.id, user: userId })
       .then((answer) => {
         if (!alive) return;
         setText(String(answer?.text ?? ''));
@@ -261,7 +260,7 @@ function PromptPreview({ t, assistant, assistants, users }) {
     return () => {
       alive = false;
     };
-  }, [assistant?.id, userId, subagentId]);
+  }, [assistant?.id, userId]);
 
   const optionsFor = (list, noneLabel) => [
     h('option', { key: '__none', value: '' }, noneLabel),
@@ -278,36 +277,24 @@ function PromptPreview({ t, assistant, assistants, users }) {
         t('preview.forUser'),
         h(
           'select',
-          { className: 'da-input', value: userId, onChange: (event) => setUserId(event.target.value) },
+          { className: 'da-input', value: userId, onChange: (event) => onUserChange(event.target.value) },
           optionsFor(users, t('preview.noUser'))
-        )
-      ),
-      field(
-        t('preview.forSubagent'),
-        h(
-          'select',
-          { className: 'da-input', value: subagentId, onChange: (event) => setSubagentId(event.target.value) },
-          optionsFor(
-            assistants.filter((entry) => entry.id !== assistant?.id),
-            t('preview.noAssistant')
-          )
         )
       )
     ),
-    h('p', { className: 'da-hint' }, t('preview.hint')),
-    busy ? h('p', { className: 'da-hint' }, t('preview.loading')) : null,
+    // Both captions sit above the field so nothing can overlap the text itself.
+    h(
+      'p',
+      { className: 'da-hint' },
+      busy ? t('preview.loading') : `${t('preview.hint')} ${parts.map((part) => `${part.kind}: ${part.length}`).join(' · ')}`
+    ),
     error === null ? null : h('p', { className: 'da-error' }, error),
     h('textarea', {
       className: 'da-area da-area--preview',
       readOnly: true,
       value: text,
       'aria-label': t('tabs.preview')
-    }),
-    h(
-      'p',
-      { className: 'da-hint' },
-      parts.map((part) => `${part.kind}: ${part.length}`).join(' · ')
-    )
+    })
   );
 }
 
@@ -333,6 +320,9 @@ function PersonaScreen(props) {
   const [selected, setSelected] = useState(0);
   // Assistants have a second inner tab: the prompt the pair would actually get.
   const [inner, setInner] = useState('details');
+  // Kept here, not inside the preview: switching tabs unmounts it, and the chosen
+  // user must still be chosen when the person comes back.
+  const [previewUser, setPreviewUser] = useState('');
   const fileInput = useRef(null);
   const current = list[selected] ?? null;
 
@@ -470,38 +460,46 @@ function PersonaScreen(props) {
                   )
                 )
               ),
-          !isUserScreen && inner === 'preview'
-            ? h(PromptPreview, { t, assistant: current, assistants, users })
+          // Exactly one panel is rendered: the other is not hidden, it is absent.
+          innerPanel(inner, isUserScreen) === 'preview'
+            ? h(PromptPreview, { t, assistant: current, assistants, users, userId, onUserChange: setPreviewUser })
             : h(
-            'div',
-            { className: 'da-grid' },
-            field(t('persona.name'), input({ value: current.name ?? '', onChange: (e) => patch({ name: e.target.value }) })),
-            // Virtual users have no icon: they are not characters, only people.
-            isUserScreen
-              ? null
-              : field(t('persona.icon'), input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) }))
-          ),
-          // Outside the grid so it grows to the bottom of the card.
-          field(
-            t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),
-            area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) }),
-            'da-field--grow'
-          ),
-          current.permission !== undefined
-            ? field(
-                t('persona.permission'),
+                'div',
+                { className: 'da-details' },
                 h(
-                  'select',
-                  {
-                    className: 'da-input',
-                    value: current.permission ?? '',
-                    onChange: (e) => patch({ permission: e.target.value || null })
-                  },
-                  h('option', { value: '' }, t('common.none')),
-                  ...PERMISSIONS.map((mode) => h('option', { key: mode, value: mode }, mode))
-                )
+                  'div',
+                  { className: 'da-grid' },
+                  field(t('persona.name'), input({ value: current.name ?? '', onChange: (e) => patch({ name: e.target.value }) })),
+                  // Virtual users have no icon: they are not characters, only people.
+                  isUserScreen
+                    ? null
+                    : field(
+                        t('persona.icon'),
+                        input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) })
+                      )
+                ),
+                // Outside the grid so it grows to the bottom of the card.
+                field(
+                  t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),
+                  area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) }),
+                  'da-field--grow'
+                ),
+                current.permission !== undefined
+                  ? field(
+                      t('persona.permission'),
+                      h(
+                        'select',
+                        {
+                          className: 'da-input',
+                          value: current.permission ?? '',
+                          onChange: (e) => patch({ permission: e.target.value || null })
+                        },
+                        h('option', { value: '' }, t('common.none')),
+                        ...PERMISSIONS.map((mode) => h('option', { key: mode, value: mode }, mode))
+                      )
+                    )
+                  : null
               )
-            : null
         )
   );
 }

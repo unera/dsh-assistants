@@ -55,8 +55,12 @@ export const CSS = `
 .da-save .da-button { width: auto; white-space: nowrap; }
 .da-inner-tabs { border-bottom: 1px solid rgba(127,127,127,.35); display: flex; gap: 3px; margin-bottom: 4px; }
 .da-preview { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
+/* The details panel is a column too, so its growing field cannot push past the card. */
+.da-details { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
 .da-preview__selects { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .da-area--preview { flex: 1 1 auto; min-height: 160px; resize: none; }
+/* Captions are content, never an overlay: they hold their line above the field. */
+.da-preview > .da-hint, .da-preview > .da-error { flex: 0 0 auto; margin: 0; }
 .da-save .da-button { width: auto; white-space: nowrap; }
 .da-button--primary { font-weight: 600; }
 .da-button--primary:disabled { cursor: default; opacity: .45; }

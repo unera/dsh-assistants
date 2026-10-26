@@ -248,9 +248,11 @@ test('the preview is byte-identical to the section rendered for the same pair', 
   assert.equal(answer.json.text, direct.text);
 });
 
-test('an unknown assistant is a 404, and a subagent note appears when asked', async () => {
+test('an unknown assistant is a 404, and a subagent parameter changes nothing', async () => {
   const { routes } = harness();
   assert.equal((await call(routes.handler, 'GET', '/__as/preview?assistant=nobody')).status, 404);
+  const plain = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha');
   const withSub = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&subagent=a-ada');
-  assert.match(withSub.json.text, /Ты — субагент ассистента Ада/);
+  assert.equal(withSub.json.text, plain.json.text, 'the preview has no subagent mode any more');
+  assert.doesNotMatch(withSub.json.text, /субагент/);
 });

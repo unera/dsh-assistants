@@ -145,3 +145,12 @@ test('the page is wrapped in a boundary that can show and report a crash', () =>
   assert.match(code, /getDerivedStateFromError/);
   assert.match(code, /page-render/);
 });
+
+test('the two inner panels never render together', async () => {
+  const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+  // The panel choice is a pure decision; `innerPanel` is re-exported through the bundle.
+  assert.equal(typeof exports.innerPanel, 'function');
+  assert.equal(exports.innerPanel('details', false), 'details');
+  assert.equal(exports.innerPanel('preview', false), 'preview');
+  assert.equal(exports.innerPanel('preview', true), 'details');
+});

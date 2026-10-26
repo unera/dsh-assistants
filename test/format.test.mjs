@@ -8,6 +8,7 @@ import {
   buildSavePayload,
   duplicatePersona,
   exportPayload,
+  innerPanel,
   moveItem,
   newPersonaId,
   parseChatLink,
@@ -419,4 +420,11 @@ test('a single rule cannot be moved, and the ends are blocked', () => {
   const two = [{ assign: 'a-1' }, { assign: 'a-2' }];
   assert.equal(moveItem(two, 0, -1), two, 'the first rule cannot move up');
   assert.equal(moveItem(two, 1, 2), two, 'the last rule cannot move down');
+});
+
+test('only the selected inner panel is rendered, and users have just one', () => {
+  assert.equal(innerPanel('details', false), 'details');
+  assert.equal(innerPanel('preview', false), 'preview');
+  assert.equal(innerPanel('preview', true), 'details', 'a virtual user has no prompt preview');
+  assert.equal(innerPanel(undefined, false), 'details');
 });

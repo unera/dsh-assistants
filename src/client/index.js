@@ -22,6 +22,7 @@ import { reportClient } from './api.js';
 
 export { AssistantsPage, AssistantsPicker };
 export { safeMount, pickComposerSlot, COMPOSER_SLOTS } from './mounting.js';
+export { innerPanel } from './format.js';
 export { validateRuleDraft, buildSavePayload, parseChatLink, moveItem, removeItem } from './format.js';
 export { DICTIONARIES, NS };
 
