@@ -25,6 +25,7 @@ import { createBotDirectory } from './lib/bots.mjs';
 import { createSummariser } from './lib/summary.mjs';
 import { probeServices } from './lib/services.mjs';
 import { createSummaryQueue } from './lib/summaryQueue.mjs';
+import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 
@@ -163,6 +164,10 @@ export function createPlugin(config = {}, deps = {}) {
       return null;
     }
   };
+  const fullPrompt = deps.fullPrompt ?? createFullPromptPreview({
+    log,
+    resolveService: () => liveServiceOf('systemPrompt')
+  });
   const summaryQueue = deps.summaryQueue ?? createSummaryQueue({ delayMs: settings.summaryDebounceMs });
   const summariser = deps.summariser ?? createSummariser({
     log,
@@ -177,7 +182,9 @@ export function createPlugin(config = {}, deps = {}) {
     clientReports,
     // Functions, not values: both are created later, inside `mount`.
     bots: () => bots,
+    fullPrompt: () => fullPrompt,
     summariser,
+    fullPrompt,
     services: () => (hostCtx.current === null ? null : probeServices(hostCtx.current))
   });
 
@@ -327,6 +334,7 @@ export function createPlugin(config = {}, deps = {}) {
       return permissionProxy;
     },
     summariser,
+    fullPrompt,
     summaryQueue,
     scheduleSummary,
     routes,

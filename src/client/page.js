@@ -502,9 +502,27 @@ function MemoryPanel({
   );
 }
 
+/** `всего 12345 · наша секция 5230 · персоны 1900 · память 3330 · инструкции 400`. */
+function numbersLine(t, parts, full) {
+  const pick = (kind) => (parts.find((part) => part.kind === kind)?.length ?? 0);
+  const persona = pick('assistant') + pick('user');
+  const memory = pick('aboutUser') + pick('forUser');
+  const instructions = pick('memoryRules');
+  const gathered = parts.reduce((sum, part) => sum + part.length, 0);
+  const numbers = [
+    `${t('preview.total')} ${full?.available === true ? full.total : gathered}`,
+    `${t('preview.ours')} ${full?.ours?.length ?? gathered}`,
+    `${t('preview.persona')} ${persona}`,
+    `${t('preview.memory')} ${memory}`,
+    `${t('preview.instructions')} ${instructions}`
+  ];
+  return numbers.join(' · ');
+}
+
 /** The second inner tab of an assistant: what the model would actually see. */
 function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => {} }) {
   const [text, setText] = useState('');
+  const [full, setFull] = useState(null);
   const [parts, setParts] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -513,11 +531,13 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
     if (assistant?.id === undefined) return undefined;
     let alive = true;
     setBusy(true);
-    getPreview({ assistant: assistant.id, user: userId })
+    getPreview({ assistant: assistant.id, user: userId, full: true })
       .then((answer) => {
         if (!alive) return;
         setText(String(answer?.text ?? ''));
         setParts(Array.isArray(answer?.parts) ? answer.parts : []);
+        // `full` is the host's whole system prompt; `null` means it could not be built.
+        setFull(answer?.full ?? null);
         setError(null);
       })
       .catch((failure) => {
@@ -555,13 +575,16 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
     h(
       'p',
       { className: 'da-hint' },
-      busy ? t('preview.loading') : `${t('preview.hint')} ${parts.map((part) => `${part.kind}: ${part.length}`).join(' · ')}`
+      busy ? t('preview.loading') : numbersLine(t, parts, full)
     ),
+    full !== null && full.available !== true
+      ? h('p', { className: 'da-hint' }, `${t('preview.fullUnavailable')} (${full.error ?? 'unknown'})`)
+      : null,
     error === null ? null : h('p', { className: 'da-error' }, error),
     h('textarea', {
       className: 'da-area da-area--preview',
       readOnly: true,
-      value: text,
+      value: full !== null && full.available === true ? full.text : text,
       'aria-label': t('tabs.preview')
     })
   );

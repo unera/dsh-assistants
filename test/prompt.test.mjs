@@ -50,6 +50,21 @@ test('nothing at all renders the empty string', () => {
   assert.match(renderPrompt({}).text, /как вести память/, 'and the guidance alone is still a prompt');
 });
 
+test('a 1900-character persona plus 5000 of memory keeps the persona whole', () => {
+  const persona = 'п'.repeat(1800);
+  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: persona }, aboutUser: [{ text: 'м'.repeat(5000) }] });
+  assert.equal(rendered.text.includes(persona), true, 'the persona is untouched');
+  assert.deepEqual(rendered.droppedSections, ['memory']);
+  assert.ok(rendered.length <= DEFAULT_LIMIT);
+});
+
+test('a 2500-character persona is cut, and the memory stays', () => {
+  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'п'.repeat(2500) }, aboutUser: [{ text: 'маркер-памяти' }] });
+  assert.deepEqual(rendered.droppedSections, ['persona']);
+  assert.equal(rendered.text.includes('маркер-памяти'), true);
+  assert.ok(rendered.text.length <= DEFAULT_LIMIT);
+});
+
 test('over the total limit, memory gives way and the personas stay', () => {
   const big = 'x'.repeat(PERSONA_LIMIT);
   const { text, droppedSections, truncated } = renderPrompt({
@@ -74,7 +89,9 @@ test('personas are capped at 2000 and the memory is not touched', () => {
   assert.equal(rendered.truncated, true);
   assert.ok(rendered.droppedSections.includes('persona'));
   assert.match(rendered.text, /факт-маркер/, 'memory stays');
-  const personaPart = rendered.text.split('# о том, с кем ты общаешься')[0];
+  // The cut persona sits inside its own 2000 budget; the guidance block after it is
+  // instructions, not persona, and is counted only toward the total.
+  const personaPart = rendered.text.split('# как вести память')[0];
   assert.ok(personaPart.length <= PERSONA_LIMIT + 40, `persona part ${personaPart.length}`);
 });
 

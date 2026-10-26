@@ -372,3 +372,40 @@ test('a failing summary names what it saw: service, method, route', async () => 
   const diag = await call(routes.handler, 'GET', '/__as/diag');
   assert.equal(diag.json.summariser.created, false);
 });
+
+test('the preview returns the whole system prompt when the host can assemble it', async () => {
+  const { home, store, log } = storeWith(stateWith());
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    fullPrompt: {
+      build: async () => ({
+        available: true,
+        text: 'ты модель\n\nНАША СЕКЦИЯ',
+        total: 24,
+        ours: { name: 'dsh-assistants:personas', length: 11 },
+        sections: [
+          { name: 'harness:identity', length: 10, ours: false },
+          { name: 'dsh-assistants:personas', length: 11, ours: true }
+        ]
+      })
+    }
+  });
+  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  assert.equal(answer.json.full.available, true);
+  assert.match(answer.json.full.text, /НАША СЕКЦИЯ/);
+  assert.equal(answer.json.full.ours.length, 11);
+  assert.equal(answer.json.full.sections.length, 2);
+});
+
+test('when the host prompt cannot be assembled the preview says why', async () => {
+  const { routes } = harness();
+  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha');
+  assert.equal(answer.json.full.available, false);
+  assert.equal(answer.json.full.error, 'system-prompt-unavailable');
+  assert.match(answer.json.text, /Твоё имя — Кеша/, 'our own section is still there');
+});
