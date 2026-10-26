@@ -11,11 +11,17 @@ export const CSS = `
 .da-title { font-size: 18px; margin: 0; }
 /* Real tabs, the same shape dsh-agent-profiles uses: a bottom rule with the active
    tab sitting on it, rounded at the top only. */
+/* The tab bar: arrows at the ends, the strip scrolling between them with no
+   visible scrollbar — the shape dsh-im's settings tabs use. */
+.da-tabsbar { align-items: center; border-bottom: 1px solid rgba(127,127,127,.35); display: flex; gap: 4px; min-width: 0; }
+.da-tabs__scroll { align-items: center; background: transparent; border: 0; border-radius: 6px; color: inherit; cursor: pointer; display: inline-flex; flex: 0 0 26px; height: 28px; justify-content: center; padding: 0; width: 26px; }
+.da-tabs__scroll:hover:not(:disabled) { background: rgba(127,127,127,.14); }
+.da-tabs__scroll:disabled { cursor: default; opacity: .3; }
+.da-tabs__list { display: flex; gap: 3px; min-width: 100%; width: max-content; }
 /* One line, always: a second row of tabs eats the vertical space this page is
    fighting for. On a narrow screen the row scrolls sideways instead. */
-.da-tabs { display: flex; gap: 3px; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; border-bottom: 1px solid rgba(127,127,127,.35); }
-.da-tabs::-webkit-scrollbar { height: 4px; }
-.da-tabs::-webkit-scrollbar-thumb { background: rgba(127,127,127,.4); border-radius: 999px; }
+.da-tabs { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-behavior: smooth; scrollbar-width: none; }
+.da-tabs::-webkit-scrollbar { display: none; }
 .da-tab { flex: 0 0 auto; white-space: nowrap; padding: 4px 11px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .da-tab:hover { color: inherit; background: rgba(127,127,127,.08); }
 .da-tab-on { border-color: rgba(127,127,127,.35); background: rgba(127,127,127,.12); font-weight: 600; }

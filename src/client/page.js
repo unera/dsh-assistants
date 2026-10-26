@@ -7,7 +7,7 @@
 // One save button for the whole page: it sends every collection at once (see
 // `dirty.js`), so edits made on one tab are never lost by saving another.
 
-import { createElement as h, useEffect, useMemo, useRef, useState } from 'react';
+import { createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CONDITION_FIELDS,
   PERMISSIONS,
@@ -28,6 +28,7 @@ import {
 } from './format.js';
 import { save } from './api.js';
 import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
+import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
 
 const field = (label, control, extra = '') =>
@@ -97,28 +98,134 @@ function readAsText(file) {
   });
 }
 
-function Tabs({ tabs, active, onPick, label }) {
+/**
+ * The tab strip, with scrolling arrows.
+ *
+ * Behaviour copied from `@xmanrui/dsh-im` (its `BotSettingsTabs`): the arrows exist
+ * only while the content is wider than the bar, each is disabled at its own end, a
+ * click scrolls three quarters of the strip, the selected tab is scrolled into view
+ * and the state is re-measured on resize, on scroll and when the tab set changes.
+ */
+function Tabs({ tabs, active, onPick, label, leftLabel, rightLabel }) {
+  const barRef = useRef(null);
+  const stripRef = useRef(null);
+  const listRef = useRef(null);
+  const [scroll, setScroll] = useState({ overflow: false, left: false, right: false });
+
+  const measure = useCallback(() => {
+    const bar = barRef.current;
+    const strip = stripRef.current;
+    const list = listRef.current;
+    if (bar === null || strip === null || list === null) return;
+    const next = scrollState({
+      scrollLeft: strip.scrollLeft,
+      scrollWidth: strip.scrollWidth,
+      clientWidth: strip.clientWidth,
+      contentWidth: list.scrollWidth
+    });
+    setScroll((previous) =>
+      previous.overflow === next.overflow && previous.left === next.left && previous.right === next.right ? previous : next
+    );
+  }, []);
+
+  const reveal = useCallback((element) => {
+    const strip = stripRef.current;
+    if (strip === null || element === null || element === undefined) return;
+    const stripBounds = strip.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    strip.scrollLeft = revealOffset(
+      { left: stripBounds.left, right: stripBounds.right, scrollLeft: strip.scrollLeft },
+      { left: bounds.left, right: bounds.right }
+    );
+  }, []);
+
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (strip === null) return undefined;
+    const refresh = () => {
+      reveal(strip.querySelector('[aria-selected="true"]'));
+      measure();
+    };
+    refresh();
+    const view = strip.ownerDocument?.defaultView ?? null;
+    const observer = typeof view?.ResizeObserver === 'function' ? new view.ResizeObserver(refresh) : null;
+    for (const node of [barRef.current, strip, listRef.current]) observer?.observe(node);
+    view?.addEventListener('resize', refresh);
+    return () => {
+      observer?.disconnect();
+      view?.removeEventListener('resize', refresh);
+    };
+  }, [tabs, active, scroll.overflow, measure, reveal]);
+
+  const scrollTabs = (direction) => {
+    const strip = stripRef.current;
+    if (strip === null) return;
+    strip.scrollLeft += direction * scrollStep(strip.clientWidth);
+    measure();
+  };
+
+  const arrow = (direction, title, enabled) =>
+    scroll.overflow
+      ? h(
+          'button',
+          {
+            type: 'button',
+            className: 'da-tabs__scroll',
+            'aria-label': title,
+            title,
+            disabled: !enabled,
+            onClick: () => scrollTabs(direction)
+          },
+          h(
+            'svg',
+            { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': 'true' },
+            h('path', {
+              d: direction < 0 ? 'M10 3 5 8l5 5' : 'm6 3 5 5-5 5',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: 1.5,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round'
+            })
+          )
+        )
+      : null;
+
   return h(
     'div',
-    { className: 'da-tabs', role: 'tablist', 'aria-label': label },
-    ...tabs.map((tab) => {
-      const on = tab.id === active;
-      return h(
-        'button',
-        {
-          key: tab.id,
-          type: 'button',
-          role: 'tab',
-          id: `da-tab-${tab.id}`,
-          'aria-selected': on ? 'true' : 'false',
-          'aria-controls': on ? `da-panel-${tab.id}` : undefined,
-          className: on ? 'da-tab da-tab-on' : 'da-tab',
-          onClick: () => onPick(tab.id)
-        },
-        tab.label,
-        tab.marker === true ? h('span', { className: 'da-tab__dirty', 'aria-label': 'unsaved' }, '•') : null
-      );
-    })
+    { ref: barRef, className: 'da-tabsbar' },
+    arrow(-1, leftLabel, scroll.left),
+    h(
+      'div',
+      { ref: stripRef, className: 'da-tabs', role: 'tablist', 'aria-label': label, onScroll: measure },
+      h(
+        'div',
+        { ref: listRef, className: 'da-tabs__list', role: 'presentation' },
+        ...tabs.map((tab) => {
+          const on = tab.id === active;
+          return h(
+            'button',
+            {
+              key: tab.id,
+              type: 'button',
+              role: 'tab',
+              id: `da-tab-${tab.id}`,
+              'aria-selected': on ? 'true' : 'false',
+              'aria-controls': on ? `da-panel-${tab.id}` : undefined,
+              tabIndex: on ? 0 : -1,
+              className: on ? 'da-tab da-tab-on' : 'da-tab',
+              onClick: (event) => {
+                onPick(tab.id);
+                reveal(event?.currentTarget);
+              }
+            },
+            tab.label,
+            tab.marker === true ? h('span', { className: 'da-tab__dirty', 'aria-label': 'unsaved' }, '•') : null
+          );
+        })
+      )
+    ),
+    arrow(1, rightLabel, scroll.right)
   );
 }
 
@@ -597,7 +704,14 @@ export function AssistantsPage(props) {
   return h(
     'div',
     { className: 'da-page' },
-    h(Tabs, { tabs: tabsWithMarkers, active: tab, onPick: setTab, label: translate('nav.title') }),
+    h(Tabs, {
+      tabs: tabsWithMarkers,
+      active: tab,
+      onPick: setTab,
+      label: translate('nav.title'),
+      leftLabel: translate('tabs.scrollLeft'),
+      rightLabel: translate('tabs.scrollRight')
+    }),
     h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body),
     // Its own row: the button and the status never sit on top of the content.
     h('div', { className: 'da-footer' }, saveSlot)
