@@ -34,7 +34,7 @@ import {
   validateRuleDraft,
   visibleConditions
 } from './format.js';
-import { getBots, getPreview, save } from './api.js';
+import { getBots, getPreview, refreshSummary as refreshSummaryRequest, save } from './api.js';
 import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
@@ -309,8 +309,24 @@ function MemoryRow({ t, row, index, count, editing, onStartEdit, onCancelEdit, o
 }
 
 /** The memory tab: two columns of pair memory for the chosen user. */
-function MemoryPanel({ t, assistant, users, userId, onUserChange, memory, onChange }) {
+function MemoryPanel({
+  t,
+  assistant,
+  users,
+  userId,
+  onUserChange,
+  memory,
+  summaries = {},
+  onChange,
+  onSummaryChange,
+  onRefreshSummary
+}) {
   const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [note, setNote] = useState(null);
+  // The textarea is uncontrolled on purpose: a controlled one over a draft that lives
+  // in the page would re-render every keystroke of a 1200-character field.
+  const summaryDraft = useRef('');
 
   const user = users.find((entry) => entry.id === userId) ?? null;
   const aboutKey = user === null ? null : aboutUserKey(assistant?.id, user.id);
@@ -326,12 +342,95 @@ function MemoryPanel({ t, assistant, users, userId, onUserChange, memory, onChan
     onChange(next);
   };
 
+  const summaryOf = (kind) => {
+    if (user === null) return null;
+    const summaryKey = kind === 'au' ? `rau:${assistant?.id}:${user.id}` : `rua:${user.id}:${assistant?.id}`;
+    return { key: summaryKey, entry: summaries?.[summaryKey] ?? null };
+  };
+
+  const refresh = async (kind) => {
+    if (user === null) return;
+    setBusy(kind);
+    setNote(null);
+    try {
+      const answer = await onRefreshSummary({ kind, assistantId: assistant?.id, userId: user.id });
+      if (answer?.ok === false) setNote(answer.error ?? 'llm-unavailable');
+    } catch (failure) {
+      setNote(failure?.message ?? String(failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const column = (kind, title, key) => {
     const rows = rowsOf(key);
+    const summary = summaryOf(kind);
+    const summaryEditing = editing !== null && editing.kind === `${kind}-summary`;
     return h(
       'section',
       { className: 'da-memcol' },
       h('h3', { className: 'da-memcol__title' }, title),
+      // The summary sits above the rule, with its own refresh glyph.
+      h(
+        'div',
+        { className: 'da-summary' },
+        summaryEditing
+          ? h(
+              'div',
+              { className: 'da-memrow__edit' },
+              h('textarea', {
+                className: 'da-area',
+                rows: 5,
+                defaultValue: summary?.entry?.text ?? '',
+                onChange: (event) => {
+                  summaryDraft.current = event.target.value;
+                }
+              }),
+              h(
+                'div',
+                { className: 'da-memrow__actions' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'da-button',
+                    onClick: () => {
+                      onSummaryChange(summary.key, summaryDraft.current, rows.length);
+                      setEditing(null);
+                    }
+                  },
+                  t('common.save')
+                ),
+                h('button', { type: 'button', className: 'da-button', onClick: () => setEditing(null) }, t('common.cancel'))
+              )
+            )
+          : h('span', { className: 'da-summary__text' }, summary?.entry?.text ?? t('memory.noSummary')),
+        h(
+          'div',
+          { className: 'da-summary__tools' },
+          h('button', {
+            type: 'button',
+            className: 'da-button da-button--icon da-button--square',
+            title: t('memory.refresh'),
+            'aria-label': t('memory.refresh'),
+            disabled: busy !== null || user === null,
+            onClick: () => refresh(kind)
+          }, '🗘'),
+          h('button', {
+            type: 'button',
+            className: 'da-button da-button--icon da-button--square',
+            title: t('memory.edit'),
+            'aria-label': t('memory.edit'),
+            disabled: user === null,
+            onClick: () => {
+              summaryDraft.current = summary?.entry?.text ?? '';
+              setEditing({ kind: `${kind}-summary`, index: 0 });
+            }
+          }, '✎')
+        )
+      ),
+      note !== null && note !== '' ? h('p', { className: 'da-hint' }, note) : null,
+      h('hr', { className: 'da-summary__rule' }),
       rows.length === 0
         ? h(
             'div',
@@ -475,7 +574,10 @@ export function PersonaScreen(props) {
     assistants = [],
     users = [],
     memory = {},
-    onMemoryChange = () => {}
+    summaries = {},
+    onMemoryChange = () => {},
+    onSummaryChange = () => {},
+    onRefreshSummary = async () => ({ ok: false, error: 'llm-unavailable' })
   } = props;
   const [selected, setSelected] = useState(0);
   // Assistants have a second inner tab: the prompt the pair would actually get.
@@ -630,7 +732,10 @@ export function PersonaScreen(props) {
                 userId: previewUser,
                 onUserChange: setPreviewUser,
                 memory,
-                onChange: onMemoryChange
+                summaries,
+                onChange: onMemoryChange,
+                onSummaryChange,
+                onRefreshSummary
               })
             : innerPanel(inner, isUserScreen) === 'preview'
             ? h(PromptPreview, {
@@ -848,6 +953,7 @@ export function AssistantsPage(props) {
   const [status, setStatus] = useState(null);
   const [extraBots, setExtraBots] = useState([]);
   const [memory, setMemory] = useState(null);
+  const [summaries, setSummaries] = useState(null);
   const [extraBotsAvailable, setExtraBotsAvailable] = useState(false);
 
   const assistantsView = assistants ?? data.assistants;
@@ -874,7 +980,7 @@ export function AssistantsPage(props) {
   const saveEverything = async () => {
     setStatus({ kind: 'busy', text: translate('common.saving') });
     try {
-      const answer = await save(fullPayload(data, { assistants, users, rules, memory }));
+      const answer = await save(fullPayload(data, { assistants, users, rules, memory, summaries }));
       const problems = Array.isArray(answer?.problems) ? answer.problems : [];
       if (problems.length === 0) {
         setStatus({ kind: 'ok', text: translate('common.saved') });
@@ -882,6 +988,7 @@ export function AssistantsPage(props) {
         setUsers(null);
         setRules(null);
         setMemory(null);
+        setSummaries(null);
       } else {
         setStatus({ kind: 'warn', text: problems.slice(0, 3).join('; ') });
       }
@@ -951,6 +1058,21 @@ export function AssistantsPage(props) {
     clearStatus();
     setMemory(next);
   };
+  const changeSummaries = (next) => {
+    clearStatus();
+    setSummaries(next);
+  };
+  const summariesView = summaries ?? data.summaries ?? {};
+  const refreshSummary = async ({ kind, assistantId, userId }) => {
+    try {
+      const answer = await refreshSummaryRequest({ assistant: assistantId, user: userId, kind });
+      if (answer?.ok === false) return answer;
+      await reload();
+      return answer;
+    } catch (failure) {
+      return { ok: false, error: failure?.message ?? String(failure) };
+    }
+  };
   const memoryView = memory ?? data.memory;
 
   // The transport and bot lists are derived from whatever `/__as/state` last said, so
@@ -990,7 +1112,7 @@ export function AssistantsPage(props) {
     return h('div', { className: 'da-page da-page--error' }, `${translate('common.error')}: ${error}`);
   }
 
-  const changed = changedTabs(data, { assistants, users, rules, memory });
+  const changed = changedTabs(data, { assistants, users, rules, memory, summaries });
   const dirty = changed.length > 0;
   const saveSlot = h(
     'div',
@@ -1023,7 +1145,15 @@ export function AssistantsPage(props) {
           assistants: assistantsView,
           users: usersView,
           memory: memoryView,
+          summaries: summariesView,
           onMemoryChange: changeMemory,
+          onSummaryChange: (key, text, count) => {
+            const next = { ...summariesView };
+            if (text.trim() === '') delete next[key];
+            else next[key] = { text, at: Date.now(), count };
+            changeSummaries(next);
+          },
+          onRefreshSummary: refreshSummary,
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,

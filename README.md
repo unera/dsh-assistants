@@ -32,6 +32,13 @@ two buckets and only two:
 | `au:<assistant>:<user>` | what this assistant knows about this person | the model, via `memory_save` |
 | `ua:<user>:<assistant>` | how this person wants this assistant to answer | the model, via `memory_save` |
 
+Each bucket also has a **summary** — `rau:<assistant>:<user>` for `au:`,
+`rua:<user>:<assistant>` for `ua:` — and the prompt prints the summary when it
+exists, falling back to the raw rows. A summary records the row count it was built
+from, so "stale" is a comparison. `POST /__as/summary` recomputes one through the
+host's `llm` service; without that service it answers `503 llm-unavailable` and the
+summary can be written by hand in the same field.
+
 Everything about the assistant itself or about the person in general is a persona
 field — a human edits it, the model does not.
 

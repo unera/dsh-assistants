@@ -22,6 +22,7 @@ import { createResolver } from './lib/resolve.mjs';
 import { createPermissionApplier } from './lib/permission.mjs';
 import { createRoutes } from './lib/routes.mjs';
 import { createBotDirectory } from './lib/bots.mjs';
+import { createSummariser } from './lib/summary.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 
@@ -145,14 +146,18 @@ export function createPlugin(config = {}, deps = {}) {
   const resolver = createResolver({ store, identity: identityProxy, log });
   const clientReports = { last: null };
   let bots = deps.bots ?? null;
+  let summariser = deps.summariser ?? null;
   const routes = createRoutes({
     store,
     resolver,
     memory,
     log,
     clientReports,
-    // A function, not the value: the directory is created later, inside `mount`.
-    bots: () => bots
+    // Functions, not values: both are created later, inside `mount`.
+    bots: () => bots,
+    get summariser() {
+      return summariser;
+    }
   });
 
   /** Parent pair of a subagent session, or null. */
@@ -293,7 +298,7 @@ export function createPlugin(config = {}, deps = {}) {
       // Services provided by *other* plugins are only visible to a context that has
       // declared them, exactly like `webServer` earlier: `ctx.get('dshIm')` returns
       // undefined, while `ctx.inject(['dshIm'], …)` fires when the provider mounts.
-      const captured = { dshIm: null, permissionPresets: null, sessions: null };
+      const captured = { dshIm: null, permissionPresets: null, sessions: null, llm: null, agentDefaultModel: null };
       const capture = (names) => {
         if (typeof ctx?.inject !== 'function') return;
         ctx.inject(names, (scoped) => {
@@ -310,6 +315,7 @@ export function createPlugin(config = {}, deps = {}) {
       capture(['dshIm']);
       capture(['permissionPresets']);
       capture(['sessions']);
+      capture(['llm', 'agentDefaultModel']);
 
       // Bind the services to this host's context now that one exists. All are
       // optional: a host without them keeps working on defaults.
@@ -325,6 +331,15 @@ export function createPlugin(config = {}, deps = {}) {
           log,
           home: settings.home,
           resolveService: () => captured.dshIm
+        });
+      }
+      if (summariser === null) {
+        summariser = createSummariser({
+          log,
+          // `llm` is provided by the host, like `dshIm`: only a context that declared
+          // it can see it.
+          resolveService: () => captured.llm,
+          resolveModel: () => captured.agentDefaultModel?.current?.() ?? null
         });
       }
       if (permission === null) {

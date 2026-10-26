@@ -156,3 +156,34 @@ test('the renderer no longer has a subagent note', () => {
   const withOption = renderPrompt({ assistant: { name: 'Кеша', prompt: 'x' }, subagentOf: 'Ада' });
   assert.doesNotMatch(withOption.text, /субагент/);
 });
+
+test('a summary replaces the raw list in its section', () => {
+  const rows = [{ text: 'факт 1' }, { text: 'факт 2' }];
+  const raw = renderPrompt({ assistant: { name: 'Кеша', prompt: '' }, aboutUser: rows });
+  assert.match(raw.text, /- факт 1/);
+  const summarised = renderPrompt({
+    assistant: { name: 'Кеша', prompt: '' },
+    aboutUser: rows,
+    aboutSummary: { text: 'Кеша знает, что фактов два.', count: 2 }
+  });
+  assert.match(summarised.text, /Кеша знает, что фактов два\./);
+  assert.doesNotMatch(summarised.text, /- факт 1/, 'the raw rows are gone');
+});
+
+test('without a summary the raw list is still printed', () => {
+  const rendered = renderPrompt({
+    user: { name: 'UNera' },
+    forUser: [{ text: 'без воды' }],
+    forSummary: { text: '   ', count: 0 }
+  });
+  assert.match(rendered.text, /- без воды/);
+});
+
+test('an empty bucket renders no memory section at all', () => {
+  const rendered = renderPrompt({
+    assistant: { name: 'Кеша' },
+    aboutSummary: { text: '', count: 0 },
+    aboutUser: []
+  });
+  assert.doesNotMatch(rendered.text, /накоплена следующая инфа/);
+});

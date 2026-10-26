@@ -49,3 +49,7 @@ export const getPreview = ({ assistant, user = '' }) => {
   if (user !== '') params.set('user', user);
   return request(`/preview?${params.toString()}`);
 };
+
+/** Recompute one bucket's summary through the model; 503 means no model access. */
+export const refreshSummary = ({ assistant, user, kind }) =>
+  request('/summary', { method: 'POST', body: JSON.stringify({ assistant, user, kind }) });

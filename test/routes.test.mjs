@@ -273,3 +273,56 @@ test('saving a memory list from the page keeps its order on disk', async () => {
     'первое (правка)'
   ]);
 });
+
+test('the summary route recomputes through the model and stores it with its count', async () => {
+  const { home, store, log } = storeWith(stateWith());
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'любит краткость');
+  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'живёт в Германии');
+  const summariser = {
+    summarise: async ({ rows }) => ({ ok: true, text: `сводка по ${rows.length} записям` })
+  };
+  const routes = createRoutes({ store, resolver, memory, log, summariser });
+
+  const answer = await call(routes.handler, 'POST', '/__as/summary', {
+    assistant: 'a-kesha',
+    user: 'u-unera',
+    kind: 'au'
+  });
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.summary.text, 'сводка по 2 записям');
+  assert.equal(answer.json.summary.count, 2, 'the count is what marks a summary stale later');
+  assert.equal(store.summaryOf('rau:a-kesha:u-unera').text, 'сводка по 2 записям');
+});
+
+test('without a model the summary route says so instead of inventing one', async () => {
+  const { routes } = harness();
+  const answer = await call(routes.handler, 'POST', '/__as/summary', {
+    assistant: 'a-kesha',
+    user: 'u-unera',
+    kind: 'au'
+  });
+  assert.equal(answer.status, 503);
+  assert.equal(answer.json.error, 'llm-unavailable');
+});
+
+test('a hand-written summary is saved through the ordinary save, and the state shows it', async () => {
+  const { routes, store } = harness();
+  const answer = await call(routes.handler, 'POST', '/__as/save', {
+    summaries: { 'rau:a-kesha:u-unera': { text: 'написано человеком', at: 5, count: 0 } }
+  });
+  assert.equal(answer.status, 200);
+  assert.equal(store.summaryOf('rau:a-kesha:u-unera').text, 'написано человеком');
+  const state = await call(routes.handler, 'GET', '/__as/state');
+  assert.equal(state.json.summaries['rau:a-kesha:u-unera'].text, 'написано человеком');
+});
+
+test('the preview prefers the summary over the raw rows', async () => {
+  const { routes, store } = harness();
+  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'сырой факт');
+  store.setSummary('rau:a-kesha:u-unera', 'сжатая сводка', 1);
+  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  assert.match(answer.json.text, /сжатая сводка/);
+  assert.doesNotMatch(answer.json.text, /сырой факт/);
+});

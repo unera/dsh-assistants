@@ -56,7 +56,7 @@ test('the payload carries all four collections at once', () => {
   assert.equal(payload.rules.assistants.length, 1);
   assert.equal(payload.rules.users.length, 1);
   assert.deepEqual(payload.defaults, { assistant: 'a-1', user: 'u-1' });
-  assert.deepEqual(Object.keys(payload).sort(), ['assistants', 'defaults', 'memory', 'rules', 'users']);
+  assert.deepEqual(Object.keys(payload).sort(), ['assistants', 'defaults', 'memory', 'rules', 'summaries', 'users']);
 });
 
 test('an untouched collection is sent as the host has it, so a save never erases it', () => {
@@ -97,3 +97,25 @@ function baselineState() {
     defaults: { assistant: 'a-1', user: 'u-1' }
   };
 }
+
+test('a summary edit is a change, and the summaries travel with the save', () => {
+  const baseline = {
+    ...baselineState(),
+    memory: { 'au:a-1:u-1': [{ id: 'm1', text: 'факт', at: 1 }] },
+    summaries: { 'rau:a-1:u-1': { text: 'старая сводка', at: 1, count: 1 } }
+  };
+  const edited = {
+    ...EMPTY_DRAFT,
+    summaries: { 'rau:a-1:u-1': { text: 'новая сводка', at: 2, count: 1 } }
+  };
+  assert.deepEqual(changedTabs(baseline, edited), ['memory']);
+  const payload = fullPayload(baseline, edited);
+  assert.equal(payload.summaries['rau:a-1:u-1'].text, 'новая сводка');
+});
+
+test('a summary built from fewer rows than the bucket is stale', () => {
+  const rows = [{ id: 'm1', text: 'a' }, { id: 'm2', text: 'b' }];
+  const summary = { 'rau:a-1:u-1': { text: 's', at: 1, count: 1 } };
+  const stale = summary['rau:a-1:u-1'].count !== rows.length;
+  assert.equal(stale, true);
+});

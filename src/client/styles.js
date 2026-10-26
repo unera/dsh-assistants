@@ -59,6 +59,10 @@ export const CSS = `
 .da-memcol__title { font-size: 12px; font-weight: 600; margin: 0; opacity: .85; }
 .da-memcol__empty { border: 1px dashed rgba(127,127,127,.35); border-radius: 8px; padding: 8px; }
 .da-memrow { align-items: stretch; border: 1px solid rgba(127,127,127,.25); border-radius: 8px; display: flex; gap: 6px; padding: 6px; }
+.da-summary { align-items: flex-start; display: flex; gap: 6px; justify-content: space-between; }
+.da-summary__text { flex: 1 1 auto; font-size: 12px; opacity: .9; overflow-wrap: anywhere; white-space: pre-wrap; }
+.da-summary__tools { display: flex; flex: 0 0 auto; gap: 4px; }
+.da-summary__rule { border: 0; border-top: 1px solid rgba(127,127,127,.3); margin: 6px 0; width: 100%; }
 .da-memrow__order, .da-memrow__tools { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; }
 .da-button--square { height: 26px; min-width: 26px; padding: 0; width: 26px; }
 .da-memrow__body { flex: 1 1 auto; min-width: 0; }
