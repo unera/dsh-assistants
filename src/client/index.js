@@ -10,9 +10,10 @@
 //   conversation.input.left     the two pickers in the composer row
 //   conversation.chat.node      the assistant's name and icon above a turn
 
+import { createElement as h } from 'react';
 import { AssistantsPicker } from './composer.js';
 import { AssistantsPage } from './page.js';
-import { AssistantsPanelIcon } from './icon.js';
+import { PageBoundary } from './boundary.js';
 import { createTurnHead, resolveOfficialNode } from './head.js';
 import { DICTIONARIES, NS } from './locales.js';
 import { mountStyle } from './styles.js';
@@ -31,7 +32,6 @@ export { DICTIONARIES, NS };
 export const inject = ['slots', 'locale'];
 
 const SETTINGS_ID = 'dsh-assistants';
-const SIDEBAR_ID = 'dsh-assistants-panel';
 const PICKERS_ID = 'dsh-assistants-pickers';
 
 // Mounting is isolated on purpose: see `mounting.js` for why and for the probe over
@@ -100,6 +100,10 @@ export function apply(ctx) {
 
   safeMount(ctx, 'styles', () => ctx.effect(() => mountStyle(), 'dsh-assistants: styles'));
 
+  // The page renders inside its own boundary: a crash must be visible in the panel
+  // and reported to the host, not swallowed into a blank sheet.
+  const Page = (props) => h(PageBoundary, { ctx }, h(AssistantsPage, props));
+
   // 1. The admin page, as a settings section next to the built-in ones.
   safeMount(ctx, 'settings.section', () => {
     ctx.slots.inject('settings.section', () =>
@@ -113,7 +117,7 @@ export function apply(ctx) {
           locale: NS,
           label: () => t('nav.title')
         },
-        AssistantsPage
+        Page
       )
     );
   });
@@ -134,30 +138,6 @@ export function apply(ctx) {
       );
     });
   }
-
-  // 1b. The same page as a sidebar panel. Two entry points on purpose: if the
-  //     settings shell ever renames or gates its section slot, the page is still
-  //     reachable from the sidebar.
-  safeMount(ctx, 'sidebar.panellist', () => {
-    ctx.slots.inject('sidebar.panellist', () =>
-      ctx.slots.register(
-        {
-          name: 'sidebar.panellist',
-          id: SIDEBAR_ID,
-          order: 30,
-          locale: NS,
-          label: () => t('nav.title')
-        },
-        AssistantsPanelIcon
-      )
-    );
-  });
-
-  safeMount(ctx, 'main', () => {
-    ctx.slots.inject('main', () =>
-      ctx.slots.register({ name: 'main', key: SIDEBAR_ID, locale: NS }, AssistantsPage)
-    );
-  });
 
   // 3. The names above a turn: the assistant's over an answer (`turn-process`), the
   //    virtual user's over a human message (`user`). Both shadow the official node

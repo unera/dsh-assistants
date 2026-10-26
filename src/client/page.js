@@ -579,11 +579,6 @@ export function AssistantsPage(props) {
     }
   };
 
-  if (loading && state === null) return h('div', { className: 'da-page' }, translate('common.loading'));
-  if (error !== null && state === null) {
-    return h('div', { className: 'da-page da-page--error' }, `${translate('common.error')}: ${error}`);
-  }
-
   const tabs = [
     { id: 'assistants', label: translate('tabs.assistants') },
     { id: 'users', label: translate('tabs.users') },
@@ -615,6 +610,14 @@ export function AssistantsPage(props) {
     clearStatus();
     setRules(next);
   };
+
+  // After every hook on purpose. Returning before the `useEffect` above meant the
+  // first render (no data yet) ran fewer hooks than the second — React throws on that,
+  // the error boundary swallows it, and the panel is simply blank.
+  if (loading && state === null) return h('div', { className: 'da-page' }, translate('common.loading'));
+  if (error !== null && state === null) {
+    return h('div', { className: 'da-page da-page--error' }, `${translate('common.error')}: ${error}`);
+  }
 
   const changed = changedTabs(data, { assistants, users, rules });
   const dirty = changed.length > 0;

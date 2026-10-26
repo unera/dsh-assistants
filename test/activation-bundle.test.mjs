@@ -30,6 +30,24 @@ function loadBundle(requireStub) {
 
 const reactStub = {
   createElement: () => ({}),
+  Component: class Component {
+    constructor(props) {
+      this.props = props;
+      this.state = {};
+    }
+    setState(next) {
+      this.state = { ...this.state, ...(typeof next === 'function' ? next(this.state) : next) };
+    }
+  },
+  Component: class Component {
+    constructor(props) {
+      this.props = props;
+      this.state = {};
+    }
+    setState(next) {
+      this.state = { ...this.state, ...(typeof next === 'function' ? next(this.state) : next) };
+    }
+  },
   useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
   useEffect: () => {},
   useMemo: (factory) => factory(),
@@ -108,14 +126,12 @@ test('the built bundle mounts everything when the slots are all there', () => {
   assert.ok(ids.includes('dsh-assistants-pickers'), 'composer pickers');
   assert.ok(ids.includes('conversation.chat.node:turn-process'), 'assistant header');
   assert.ok(ids.includes('conversation.chat.node:user'), 'user header');
-  assert.ok(
-    ctx.registered.some((entry) => entry.name === 'sidebar.panellist' && entry.id === 'dsh-assistants-panel'),
-    'sidebar row'
+  assert.equal(
+    ctx.registered.some((entry) => entry.name === 'sidebar.panellist'),
+    false,
+    'no sidebar row: the admin page lives in settings only'
   );
-  assert.ok(
-    ctx.registered.some((entry) => entry.name === 'main' && entry.key === 'dsh-assistants-panel'),
-    'main panel for the sidebar row'
-  );
+  assert.equal(ctx.registered.some((entry) => entry.name === 'main'), false, 'no main panel either');
   assert.deepEqual(warnings, [], 'no warnings when nothing is missing');
 });
 
@@ -145,14 +161,13 @@ test('the client reports what it mounted to the host', async () => {
     assert.ok(beacon, 'the beacon was sent');
     assert.equal(beacon.body.ok, true);
     assert.ok(beacon.body.mounted.includes('settings.section'));
-    assert.ok(beacon.body.mounted.includes('sidebar.panellist'));
     assert.deepEqual(beacon.body.failed, []);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test('a host without the sidebar still reports the failure, and stays alive', async () => {
+test('a host without the settings slot still reports the failure, and stays alive', async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
@@ -161,11 +176,14 @@ test('a host without the sidebar still reports the failure, and stays alive', as
   };
   try {
     const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
-    const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
+    const ctx = fakeCtx({ slots: ['conversation.chat.node'] });
     assert.doesNotThrow(() => exports.apply(ctx));
     const beacon = calls.find((call) => call.url.endsWith('/__as/client-report'));
     assert.equal(beacon.body.ok, false);
-    assert.ok(beacon.body.failed.some((entry) => entry.slot === 'sidebar.panellist'));
+    assert.ok(
+      beacon.body.failed.some((entry) => entry.slot === 'settings.section'),
+      'the missing settings section is reported'
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
