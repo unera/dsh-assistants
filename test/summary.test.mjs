@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  SUMMARY_INPUT_LIMIT,
   SUMMARY_LIMIT,
   SUMMARY_MAX_TOKENS,
   bucketKeyFor,
@@ -217,4 +218,97 @@ test('the last attempt is recorded for the diagnostics', async () => {
   assert.ok(last.at > 0);
   assert.ok(last.promptLength > 0);
   assert.ok(last.answerLength > 0);
+});
+
+test('a huge input is split into batches, each within the limit, and the answer fits 4000', async () => {
+  const calls = [];
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream(options) {
+        calls.push(options);
+        yield { type: 'text-delta', text: 'сжатый фрагмент. '.repeat(20) };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  const rows = Array.from({ length: 3000 }, (_, i) => ({ text: `факт ${i} ${'x'.repeat(40)}` }));
+  const result = await summariser.summarise({ aboutUser: rows });
+  assert.equal(result.ok, true);
+  assert.ok(calls.length > 1, 'more than one batch');
+  for (const call of calls) {
+    assert.ok(call.messages[0].content.length <= SUMMARY_INPUT_LIMIT + 5000, 'every batch stays near the limit');
+  }
+  assert.ok(result.text.length <= SUMMARY_LIMIT, `answer ${result.text.length}`);
+  const last = summariser.lastAttempt();
+  assert.equal(last.chunks, calls.length - 1, 'the final call is not a batch');
+  assert.equal(last.inputLimit, SUMMARY_INPUT_LIMIT);
+});
+
+test('incremental mode folds the previous summary with the new rows', async () => {
+  const sent = [];
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream(options) {
+        sent.push(options.messages[0].content);
+        yield { type: 'text-delta', text: 'новая сводка' };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  const previous = { text: 'старая сводка', count: 2 };
+  const rows = [{ text: 'a' }, { text: 'b' }, { text: 'c' }];
+  const result = await summariser.summarise({ aboutUser: rows, previous });
+  assert.equal(result.ok, true);
+  assert.match(sent[0], /предыдущая сводка/);
+  assert.match(sent[0], /старая сводка/);
+  assert.doesNotMatch(sent[0], /- a\b/, 'the rows already summarised are not sent again');
+  assert.match(sent[0], /- c/);
+  assert.equal(summariser.lastAttempt().incremental, true);
+});
+
+test('a full recompute ignores the previous summary', async () => {
+  const sent = [];
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream(options) {
+        sent.push(options.messages[0].content);
+        yield { type: 'text-delta', text: 'сводка' };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  await summariser.summarise({ aboutUser: [{ text: 'a' }], previous: { text: 'старая', count: 1 }, full: true });
+  assert.doesNotMatch(sent[0], /предыдущая сводка/);
+  assert.match(sent[0], /- a/);
+});
+
+test('an error reported inside the stream reaches the last attempt', async () => {
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream() {
+        yield { type: 'text-delta', text: 'начало' };
+        yield { type: 'error', error: { message: 'context length exceeded', code: 'context_length' } };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  const result = await summariser.summarise({ aboutUser: [{ text: 'x' }] });
+  assert.equal(result.ok, false);
+  assert.equal(result.message, 'context length exceeded');
+  assert.equal(result.code, 'context_length');
+  assert.equal(summariser.lastAttempt().ok, false);
+});
+
+test('an empty answer says how many chunks came back', async () => {
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream() {
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  const result = await summariser.summarise({ aboutUser: [{ text: 'x' }] });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /empty answer after 1 chunks/);
 });

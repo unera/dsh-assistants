@@ -50,6 +50,10 @@ export const getPreview = ({ assistant, user = '' }) => {
   return request(`/preview?${params.toString()}`);
 };
 
+/** Recompute one bucket; `full` ignores the previous summary and re-reads everything. */
+export const refreshSummaryFull = ({ assistant, user, kind }) =>
+  request('/summary', { method: 'POST', body: JSON.stringify({ assistant, user, kind, full: true }) });
+
 /** Recompute one bucket's summary through the model; 503 means no model access. */
 export const refreshSummary = ({ assistant, user, kind }) =>
   request('/summary', { method: 'POST', body: JSON.stringify({ assistant, user, kind }) });

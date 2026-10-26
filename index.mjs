@@ -210,7 +210,12 @@ export function createPlugin(config = {}, deps = {}) {
       const aboutRows = store.memoryOf(memory.aboutUserKey(assistantId, userId));
       const forRows = store.memoryOf(memory.forUserKey(assistantId, userId));
       if (aboutRows.length === 0 && forRows.length === 0) return;
-      const answer = await active.summarise({ forUser: forRows, aboutUser: aboutRows });
+      const summaryKey = kind === 'ua' ? `rua:${userId}:${assistantId}` : `rau:${assistantId}:${userId}`;
+      const answer = await active.summarise({
+        forUser: forRows,
+        aboutUser: aboutRows,
+        previous: store.summaryOf(summaryKey)
+      });
       if (answer.ok !== true) {
         log?.warn?.(`[dsh-assistants] summary for ${key} stays stale: ${answer.error ?? 'llm-error'}`);
         return;

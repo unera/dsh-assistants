@@ -409,3 +409,36 @@ test('when the host prompt cannot be assembled the preview says why', async () =
   assert.equal(answer.json.full.error, 'system-prompt-unavailable');
   assert.match(answer.json.text, /Твоё имя — Кеша/, 'our own section is still there');
 });
+
+test('both kind spellings are accepted, and the previous summary is used', async () => {
+  const { home, store, log } = storeWith(stateWith());
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  const seen = [];
+  store.addMemory(forUserKey('a-kesha', 'u-unera'), 'без воды');
+  store.setSummary('rua:u-unera:a-kesha', 'старая сводка', 1);
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    summariser: {
+      available: () => true,
+      summarise: async (options) => {
+        seen.push(options);
+        return { ok: true, text: 'новая сводка' };
+      }
+    }
+  });
+
+  for (const kind of ['forUser', 'ua', 'aboutUser', 'au']) {
+    const answer = await call(routes.handler, 'POST', '/__as/summary', {
+      assistant: 'a-kesha',
+      user: 'u-unera',
+      kind
+    });
+    assert.equal(answer.status, 200, `${kind} must be accepted`);
+  }
+  assert.deepEqual(seen.map((options) => options.full), [false, false, false, false]);
+  assert.equal(seen[0].previous.text, 'старая сводка', 'the incremental input carries the old summary');
+});
