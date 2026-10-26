@@ -4,8 +4,8 @@
 // on top, the form of the selected entry below — because they differ only in which
 // fields they carry. Rules are lists.
 //
-// Nothing here talks to the host directly: every save goes through `submit`, which
-// sends just the slice this screen owns.
+// One save button for the whole page: it sends every collection at once (see
+// `dirty.js`), so edits made on one tab are never lost by saving another.
 
 import { createElement as h, useMemo, useRef, useState } from 'react';
 import {
@@ -27,6 +27,7 @@ import {
   visibleConditions
 } from './format.js';
 import { save } from './api.js';
+import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { pickState, usePluginState } from './hooks.js';
 
 const field = (label, control) => h('label', { className: 'da-field' }, h('span', null, label), control);
@@ -113,18 +114,10 @@ function Tabs({ tabs, active, onPick, label }) {
           className: on ? 'da-tab da-tab-on' : 'da-tab',
           onClick: () => onPick(tab.id)
         },
-        tab.label
+        tab.label,
+        tab.marker === true ? h('span', { className: 'da-tab__dirty', 'aria-label': 'unsaved' }, '•') : null
       );
     })
-  );
-}
-
-function Toolbar({ t, onSave, status }) {
-  return h(
-    'div',
-    { className: 'da-toolbar' },
-    h('button', { type: 'button', className: 'da-button', onClick: onSave }, t('common.save')),
-    status === null ? null : h('span', { className: `da-status da-status--${status.kind}` }, status.text)
   );
 }
 
@@ -143,8 +136,7 @@ function PersonaScreen(props) {
     onImport,
     isUserScreen = false,
     title = '',
-    status = null,
-    onSave = () => {}
+    saveSlot = null
   } = props;
   const [selected, setSelected] = useState(0);
   const fileInput = useRef(null);
@@ -228,7 +220,7 @@ function PersonaScreen(props) {
               )
         )
       ),
-      // Right: order and the two file operations.
+      // Third: the two file operations and restore.
       h(
         'div',
         { className: 'da-col da-col--tools' },
@@ -252,7 +244,9 @@ function PersonaScreen(props) {
             }
           }
         })
-      )
+      ),
+      // Fourth: the page-wide save, centred against the list.
+      h('div', { className: 'da-col da-col--save' }, saveSlot)
     ),
     current === null
       ? h('p', { className: 'da-hint' }, t('common.empty'))
@@ -286,13 +280,7 @@ function PersonaScreen(props) {
                   ...PERMISSIONS.map((mode) => h('option', { key: mode, value: mode }, mode))
                 )
               )
-            : null,
-          h(
-            'div',
-            { className: 'da-form__actions' },
-            status === null ? null : h('span', { className: `da-status da-status--${status.kind}` }, status.text),
-            h('button', { type: 'button', className: 'da-button', onClick: onSave }, t('common.save'))
-          )
+            : null
         )
   );
 }
@@ -436,18 +424,24 @@ export function AssistantsPage(props) {
     return map;
   }, [data.assistants, data.users]);
 
-  const submit = async (payload) => {
+  // One save for the whole page: every collection, one POST. After a successful
+  // save the draft is dropped, so the markers fall off and the button goes quiet.
+  const saveEverything = async () => {
     setStatus({ kind: 'busy', text: translate('common.saving') });
     try {
-      const answer = await save(payload);
+      const answer = await save(fullPayload(data, { assistants, users, rules }));
       const problems = Array.isArray(answer?.problems) ? answer.problems : [];
-      setStatus(
-        problems.length === 0
-          ? { kind: 'ok', text: translate('common.saved') }
-          : { kind: 'warn', text: problems.slice(0, 3).join('; ') }
-      );
+      if (problems.length === 0) {
+        setStatus({ kind: 'ok', text: translate('common.saved') });
+        setAssistants(null);
+        setUsers(null);
+        setRules(null);
+      } else {
+        setStatus({ kind: 'warn', text: problems.slice(0, 3).join('; ') });
+      }
       await reload();
     } catch (failure) {
+      // The draft stays, so the button stays enabled and nothing typed is lost.
       setStatus({ kind: 'error', text: failure?.message ?? String(failure) });
     }
   };
@@ -461,7 +455,19 @@ export function AssistantsPage(props) {
     if (parsed.value.assistants !== undefined) setAssistants(parsed.value.assistants);
     if (parsed.value.users !== undefined) setUsers(parsed.value.users);
     if (parsed.value.rules !== undefined) setRules(parsed.value.rules);
-    await submit(parsed.value);
+    setStatus({ kind: 'busy', text: translate('common.saving') });
+    try {
+      const answer = await save(parsed.value);
+      const problems = Array.isArray(answer?.problems) ? answer.problems : [];
+      setStatus(
+        problems.length === 0
+          ? { kind: 'ok', text: translate('common.saved') }
+          : { kind: 'warn', text: problems.slice(0, 3).join('; ') }
+      );
+      await reload();
+    } catch (failure) {
+      setStatus({ kind: 'error', text: failure?.message ?? String(failure) });
+    }
   };
 
   if (loading && state === null) return h('div', { className: 'da-page' }, translate('common.loading'));
@@ -476,6 +482,26 @@ export function AssistantsPage(props) {
     { id: 'rulesUsers', label: translate('tabs.rulesUsers') }
   ];
 
+  const changed = changedTabs(data, { assistants, users, rules });
+  const dirty = changed.length > 0;
+  const saveSlot = h(
+    'div',
+    { className: 'da-save' },
+    h(
+      'button',
+      {
+        type: 'button',
+        className: 'da-button da-button--primary',
+        disabled: !dirty || status?.kind === 'busy',
+        onClick: saveEverything
+      },
+      translate('common.save')
+    ),
+    status === null ? null : h('span', { className: `da-status da-status--${status.kind}` }, status.text)
+  );
+
+  const tabsWithMarkers = tabs.map((entry) => (changed.includes(entry.id) ? { ...entry, marker: true } : entry));
+
   const body = (() => {
     if (tab === 'assistants' || tab === 'users') {
       const isAssistant = tab === 'assistants';
@@ -485,8 +511,7 @@ export function AssistantsPage(props) {
         { className: 'da-section' },
         h(PersonaScreen, {
           t: translate,
-          status,
-          onSave: () => submit(buildSavePayload(isAssistant ? { assistants: list } : { users: list })),
+          saveSlot,
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,
@@ -526,7 +551,7 @@ export function AssistantsPage(props) {
         ),
         h('button', { type: 'button', className: 'da-button', onClick: () => setList([...list, { assign: personas[0]?.id ?? '' }]) },
           translate('rule.add')),
-        h(Toolbar, { t: translate, status, onSave: () => submit(buildSavePayload({ rules: { [axis]: list } })) })
+        h('div', { className: 'da-toolbar' }, saveSlot)
       );
     }
 
@@ -536,7 +561,7 @@ export function AssistantsPage(props) {
   return h(
     'div',
     { className: 'da-page' },
-    h(Tabs, { tabs, active: tab, onPick: setTab, label: translate('nav.title') }),
+    h(Tabs, { tabs: tabsWithMarkers, active: tab, onPick: setTab, label: translate('nav.title') }),
     h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body)
   );
 }

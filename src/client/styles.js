@@ -24,7 +24,7 @@ export const CSS = `
 /* Three columns: verbs on the left, the list in the middle, order and files on
    the right. The middle column is the one that stretches; the side columns only
    ever hold icon buttons and stay as tall as the list. */
-.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto; }
+.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .da-col--tools { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
 .da-col--main { display: flex; flex-direction: column; min-width: 0; }
 .da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
@@ -39,14 +39,21 @@ export const CSS = `
 .da-item__icon { font-size: 15px; }
 .da-item__name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .da-button--icon { align-items: center; display: flex; justify-content: center; min-width: 30px; padding: 6px 8px; }
+/* The save column: one button, its own width, centred against the list. */
+.da-col--save { align-items: center; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.da-save { align-items: center; display: flex; flex-direction: column; gap: 4px; }
+.da-save .da-button { width: auto; white-space: nowrap; }
+.da-button--primary { font-weight: 600; }
+.da-button--primary:disabled { cursor: default; opacity: .45; }
+.da-tab__dirty { margin-left: 5px; opacity: .8; }
 .da-glyph { display: block; }
-@media (max-width: 560px) {
-  /* On a phone the side buttons move under the list as a single row, and the
-     three-column grid becomes one column so nothing is squeezed to 20px. */
+@media (max-width: 620px) {
+  /* One column on a phone; the save button stays last, below the buttons. */
   .da-columns { grid-template-columns: 1fr; }
-  .da-col--tools { flex-direction: row; flex-wrap: wrap; }
-  .da-col--tools:last-child { order: 2; }
   .da-col--main { order: 1; }
+  .da-col--tools { flex-direction: row; flex-wrap: wrap; }
+  .da-col--tools:nth-child(3) { order: 2; }
+  .da-col--save { order: 3; align-items: flex-start; }
 }
 .da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .da-card > .da-form__actions { margin-top: auto; }
