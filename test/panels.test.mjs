@@ -1,0 +1,135 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Renders PersonaScreen for real — expanding the component tree with a hook stub —
+// on both inner tabs, for an assistant and for a virtual user, with and without a
+// chosen user. The preview tab shipped broken because nothing rendered it: the
+// component referred to a variable that no longer existed and the host boundary
+// swallowed the throw.
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const code = readFileSync(join(root, 'lib/client.js'), 'utf8');
+
+let hookSeq = [];
+let hookIndex = 0;
+const noop = () => {};
+
+const reactStub = {
+  createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+  Component: class {
+    constructor(props) {
+      this.props = props;
+      this.state = {};
+    }
+    setState(next) {
+      this.state = { ...this.state, ...(typeof next === 'function' ? next(this.state) : next) };
+    }
+  },
+  useState: (initial) => {
+    const value = hookSeq.length > hookIndex ? hookSeq[hookIndex] : typeof initial === 'function' ? initial() : initial;
+    hookIndex += 1;
+    return [value, noop];
+  },
+  useEffect: () => {
+    hookIndex += 1;
+  },
+  useMemo: (factory) => {
+    hookIndex += 1;
+    return factory();
+  },
+  useCallback: (fn) => {
+    hookIndex += 1;
+    return fn;
+  },
+  useRef: (value) => {
+    hookIndex += 1;
+    return { current: value };
+  }
+};
+
+function loadBundle() {
+  let exported = null;
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exported = factory((name) => (name === 'react' ? reactStub : {})); } } };
+  // eslint-disable-next-line no-new-func
+  new Function('window', code)(window);
+  return exported;
+}
+
+/** Walk the element tree, calling function components, so a bad reference throws. */
+function expand(node, depth = 0) {
+  if (node === null || node === undefined || node === false) return [];
+  if (Array.isArray(node)) return node.flatMap((child) => expand(child, depth));
+  if (typeof node === 'string' || typeof node === 'number') return [String(node)];
+  if (typeof node.type === 'function') {
+    const savedSeq = hookSeq;
+    const savedIndex = hookIndex;
+    if (depth > 0) {
+      hookSeq = [];
+      hookIndex = 0;
+    }
+    const rendered = node.type(node.props);
+    if (depth > 0) {
+      hookSeq = savedSeq;
+      hookIndex = savedIndex;
+    }
+    return expand(rendered, depth + 1);
+  }
+  if (typeof node.type === 'string') return [node.type, ...expand(node.children, depth + 1)];
+  return [];
+}
+
+const assistant = { id: 'a-1', name: 'Кеша', icon: '🦜', prompt: 'Ты Кеша.' };
+const user = { id: 'u-1', name: 'UNera', prompt: 'Программист.', permission: 'danger-full-access' };
+
+function propsFor({ isUserScreen, list }) {
+  return {
+    t: (key) => key,
+    list,
+    template: null,
+    onChange: () => {},
+    onExport: () => {},
+    onImport: () => {},
+    isUserScreen,
+    title: isUserScreen ? 'Пользователи' : 'Ассистенты',
+    saveSlot: null,
+    assistants: [assistant],
+    users: [user]
+  };
+}
+
+const scenarios = [
+  { name: 'assistant, details tab', seq: [0, 'details', ''], isUserScreen: false, list: [assistant] },
+  { name: 'assistant, preview tab', seq: [0, 'preview', ''], isUserScreen: false, list: [assistant] },
+  { name: 'assistant, preview with a user', seq: [0, 'preview', 'u-1'], isUserScreen: false, list: [assistant] },
+  { name: 'virtual user, details', seq: [0, 'details', ''], isUserScreen: true, list: [user] }
+];
+
+for (const scenario of scenarios) {
+  test(`the persona screen renders: ${scenario.name}`, () => {
+    const exports = loadBundle();
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, text: 'рендер', parts: [{ kind: 'assistant', length: 7 }] })
+    });
+    hookSeq = scenario.seq;
+    hookIndex = 0;
+    const nodes = expand(exports.PersonaScreen(propsFor(scenario)));
+    assert.ok(nodes.length > 0, 'something was rendered');
+  });
+}
+
+test('the preview tab does not drag the details panel along', () => {
+  const exports = loadBundle();
+  globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, text: 'x', parts: [] }) });
+  hookSeq = [0, 'preview', ''];
+  hookIndex = 0;
+  const nodes = expand(exports.PersonaScreen(propsFor({ isUserScreen: false, list: [assistant] })));
+  assert.equal(nodes.includes('da-details'), false, 'the details panel is absent, not hidden');
+  hookSeq = [0, 'details', ''];
+  hookIndex = 0;
+  const details = expand(exports.PersonaScreen(propsFor({ isUserScreen: false, list: [assistant] })));
+  assert.equal(details.includes('da-preview'), false, 'and the preview is absent on the other tab');
+});

@@ -303,7 +303,7 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
  *
  * @param {object} props `{t, list, template, onChange, onExport, onImport}`
  */
-function PersonaScreen(props) {
+export function PersonaScreen(props) {
   const {
     t,
     list,
@@ -462,7 +462,13 @@ function PersonaScreen(props) {
               ),
           // Exactly one panel is rendered: the other is not hidden, it is absent.
           innerPanel(inner, isUserScreen) === 'preview'
-            ? h(PromptPreview, { t, assistant: current, assistants, users, userId, onUserChange: setPreviewUser })
+            ? h(PromptPreview, {
+                t,
+                assistant: current,
+                users,
+                userId: previewUser,
+                onUserChange: setPreviewUser
+              })
             : h(
                 'div',
                 { className: 'da-details' },

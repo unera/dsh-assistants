@@ -42,6 +42,8 @@ export class PageBoundary extends Component {
       'div',
       { className: 'da-page da-page--error', role: 'alert' },
       h('h2', { className: 'da-title' }, 'dsh-assistants: page failed'),
+      // The message first: a stack alone leaves the reader guessing at the cause.
+      h('p', { className: 'da-error' }, String(this.state.error?.message ?? this.state.error)),
       h('pre', { className: 'da-trace' }, String(this.state.error?.stack ?? this.state.error)),
       this.state.info?.componentStack
         ? h('pre', { className: 'da-trace da-trace--component' }, String(this.state.info.componentStack).slice(0, 2000))

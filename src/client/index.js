@@ -12,7 +12,7 @@
 
 import { createElement as h } from 'react';
 import { AssistantsPicker } from './composer.js';
-import { AssistantsPage } from './page.js';
+import { AssistantsPage, PersonaScreen } from './page.js';
 import { PageBoundary } from './boundary.js';
 import { createTurnHead, resolveOfficialNode } from './head.js';
 import { DICTIONARIES, NS } from './locales.js';
@@ -20,7 +20,7 @@ import { mountStyle } from './styles.js';
 import { pickComposerSlot, safeMount as safeMountRaw } from './mounting.js';
 import { reportClient } from './api.js';
 
-export { AssistantsPage, AssistantsPicker };
+export { AssistantsPage, AssistantsPicker, PersonaScreen };
 export { safeMount, pickComposerSlot, COMPOSER_SLOTS } from './mounting.js';
 export { innerPanel } from './format.js';
 export { validateRuleDraft, buildSavePayload, parseChatLink, moveItem, removeItem } from './format.js';
