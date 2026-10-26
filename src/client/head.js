@@ -1,0 +1,83 @@
+// Who is speaking, in front of the answer.
+//
+// The chat is rendered by keyed nodes (`conversation.chat.node`). The official
+// "turn-process" node is what draws the line under a turn; we shadow it at a lower
+// priority, draw our own header in front and hand the official renderer through
+// unchanged. That way markdown, tool cards and streaming stay exactly as the host
+// made them, and removing this plugin removes our header with it.
+
+import { createElement as h, useEffect, useState } from 'react';
+import { getDiag } from './api.js';
+
+/**
+ * @param {object} ctx client root context, used to read the slot ledger
+ * @returns {?object} the official turn-process component, or null
+ */
+export function resolveOfficialTurnProcess(ctx, self) {
+  try {
+    const entries = ctx?.slots?.entries?.('conversation.chat.node');
+    if (!Array.isArray(entries)) return null;
+    for (const entry of entries) {
+      if (entry === null || typeof entry !== 'object') continue;
+      if (entry.options?.key !== 'turn-process') continue;
+      if (entry.component === self) continue;
+      const kind = typeof entry.component;
+      if ((kind === 'function' || kind === 'object') && entry.component !== null) return entry.component;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the header component. It takes the official renderer as an argument so the
+ * shadowed node can be rendered inside, unchanged.
+ */
+export function createTurnHead({ official = null, locale = null } = {}) {
+  return function TurnHead(props) {
+    const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : '';
+    const [who, setWho] = useState(null);
+
+    useEffect(() => {
+      if (sessionId === '') return undefined;
+      let alive = true;
+      getDiag(sessionId)
+        .then((answer) => {
+          if (!alive) return;
+          const session = answer?.session ?? null;
+          setWho(
+            session === null
+              ? null
+              : { assistant: session.assistant ?? null, user: session.user ?? null, transport: session.transport }
+          );
+        })
+        .catch(() => {
+          if (alive) setWho(null);
+        });
+      return () => {
+        alive = false;
+      };
+    }, [sessionId]);
+
+    const header =
+      who?.assistant === null || who?.assistant === undefined
+        ? null
+        : h(
+            'div',
+            { className: 'da-head' },
+            h('span', { className: 'da-head__icon' }, who.assistant.icon ?? ''),
+            h('span', { className: 'da-head__name' }, who.assistant.name ?? who.assistant.id)
+          );
+
+    const body =
+      official === null
+        ? null
+        : typeof official === 'function'
+          ? h(official, props)
+          : h(official, props);
+
+    if (header === null) return body;
+    return h('div', { className: 'da-turn' }, header, body);
+  };
+}

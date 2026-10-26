@@ -96,3 +96,30 @@ GET  /__as/diag[?session=…]      what this plugin thinks, and why
 
 The client bundle (composer pickers, names and icons on messages, the admin card)
 and the migration from `dsh-agent-profiles` are the next iteration.
+
+## Client half
+
+The browser side is a real client plugin (the same shape `@dr-co/dsh-skills` uses),
+not a script injected into `index.html`: `package.json` declares `dsh.client`, the
+host loads `lib/client.js` and calls `apply(ctx)`, and every contribution goes
+through the public slot registry.
+
+| slot | what it draws |
+| --- | --- |
+| `settings.section` | the admin page: assistants, users, both rule lists, sessions |
+| `conversation.input.left` | the two pickers in the composer row, scoped per session |
+| `conversation.chat.node` | the assistant's name and icon above a turn (shadows the official `turn-process` node and renders it inside, unchanged) |
+
+Strings live in `src/client/locales.js` (ru / en / zh); a test compares the key sets
+so a translation cannot silently miss a key.
+
+### Build
+
+```sh
+npm install          # esbuild only
+npm run build        # writes lib/client.js
+npm test             # unit tests for the pure helpers + dictionary parity
+```
+
+The build is a single esbuild pass plus the `window.__ModuleLoader__` wrapper the
+shell expects, so `lib/client.js` is reproducible from `src/client/`.

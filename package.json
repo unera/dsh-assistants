@@ -6,6 +6,7 @@
   "main": "./index.mjs",
   "exports": {
     ".": "./index.mjs",
+    "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -17,7 +18,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/"
+    "build": "node scripts/build-client.mjs",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "keywords": [
     "dsh",
@@ -33,6 +35,17 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-chat"
+      ],
+      "platform": "web"
     }
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.9"
   }
 }

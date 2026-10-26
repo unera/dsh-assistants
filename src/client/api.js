@@ -1,0 +1,39 @@
+// Talking to the plugin's own host routes. No state, no caching: the components
+// ask, the host answers, and a failure surfaces as a message instead of a silent
+// empty screen.
+
+const BASE = '/__as';
+
+async function request(path, options = {}) {
+  const response = await fetch(`${BASE}${path}`, {
+    headers: { 'content-type': 'application/json', ...(options.headers ?? {}) },
+    cache: 'no-store',
+    ...options
+  });
+  const text = await response.text();
+  let parsed = null;
+  try {
+    parsed = text === '' ? null : JSON.parse(text);
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    const reason = parsed?.error ?? parsed?.problems?.join('; ') ?? `${response.status} ${response.statusText}`;
+    throw new Error(reason);
+  }
+  return parsed;
+}
+
+export const getState = () => request('/state');
+export const getDiag = (sessionId) =>
+  request(sessionId ? `/diag?session=${encodeURIComponent(sessionId)}` : '/diag');
+export const save = (payload) => request('/save', { method: 'POST', body: JSON.stringify(payload) });
+export const setSession = (sessionId, override) =>
+  request('/session', { method: 'POST', body: JSON.stringify({ session: sessionId, ...override }) });
+export const addMemory = (sessionId, text, target) =>
+  request('/memory', { method: 'POST', body: JSON.stringify({ session: sessionId, text, target }) });
+export const deleteMemory = (sessionId, id, target) =>
+  request('/memory', {
+    method: 'POST',
+    body: JSON.stringify({ session: sessionId, action: 'delete', id, target })
+  });
