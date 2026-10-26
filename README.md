@@ -8,7 +8,7 @@ and an HTTP surface a settings card can drive later.
 
 Two independent axes:
 
-- **assistant** — a persona with a prompt and general notes;
+- **assistant** — a persona with one block of text about itself;
 - **virtual user** — a persona with a prompt, facts about the person, and the access
   mode that session runs under.
 
@@ -18,7 +18,7 @@ line. A rule never assigns both axes.
 The prompt the model sees is one section with four parts, each dropped when empty:
 
 ```
-# кто ты                                  assistant prompt + notes
+# кто ты                                  the assistant's own text
 # с кем ты общаешься                       user prompt + facts
 # о том, с кем ты общаешься…               memory au:<assistant>:<user>
 # дополнительные сведения о тебе…          memory ua:<user>:<assistant>

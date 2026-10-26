@@ -16,8 +16,7 @@
     "assistant": {
       "name": "Новый ассистент",
       "icon": "🤖",
-      "prompt": "",
-      "notes": ""
+      "prompt": ""
     },
     "user": {
       "name": "Новый пользователь",

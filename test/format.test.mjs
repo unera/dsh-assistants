@@ -92,8 +92,9 @@ test('the save payload carries only the slices it was given, trimmed', () => {
 });
 
 test('assistant payload never carries a permission field', () => {
-  const payload = buildSavePayload({ assistants: [{ id: 'a-1', name: 'Кеша', permission: 'read-only' }] });
+  const payload = buildSavePayload({ assistants: [{ id: 'a-1', name: 'Кеша', permission: 'read-only', notes: 'x' }] });
   assert.equal('permission' in payload.assistants[0], false);
+  assert.equal('notes' in payload.assistants[0], false, 'the field no longer exists');
 });
 
 test('a fresh persona id does not collide with the taken ones', () => {
@@ -123,9 +124,10 @@ test('duplicating a persona keeps its content and gives it a new id', () => {
 });
 
 test('restore fills one persona from the template and keeps its id', () => {
-  const current = { id: 'a-kesha', name: 'Старое', icon: '🦜', prompt: 'старый', notes: 'старые' };
-  const restored = restoreFromTemplate(current, { name: 'Новый', icon: '🤖', prompt: '', notes: '' });
-  assert.deepEqual(restored, { id: 'a-kesha', name: 'Новый', icon: '🤖', prompt: '', notes: '' });
+  const current = { id: 'a-kesha', name: 'Старое', icon: '🦜', prompt: 'старый' };
+  const restored = restoreFromTemplate(current, { name: 'Новый', icon: '🤖', prompt: '' });
+  assert.deepEqual(restored, { id: 'a-kesha', name: 'Новый', icon: '🤖', prompt: '' });
+  assert.equal('notes' in restored, false, 'no notes field comes back from a template');
 });
 
 test('restore only touches the fields the template has', () => {

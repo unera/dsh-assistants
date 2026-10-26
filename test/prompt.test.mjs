@@ -5,7 +5,7 @@ import { renderPrompt, SECTION_TITLES, DEFAULT_LIMIT } from '../lib/prompt.mjs';
 import { aboutUserKey, forUserKey, kindOfTarget, memoriesFor, pairKeys } from '../lib/memory.mjs';
 import { storeWith, stateWith } from './helpers.mjs';
 
-const kesha = { id: 'a-kesha', name: 'Кеша', prompt: 'Ты Кеша.', notes: 'Любишь точность.' };
+const kesha = { id: 'a-kesha', name: 'Кеша', prompt: 'Ты Кеша. Любишь точность.' };
 const unera = { id: 'u-unera', name: 'UNera', prompt: 'Имя: UNera.', facts: 'Программист.' };
 
 test('four sections, in order, exactly as the spec says', () => {

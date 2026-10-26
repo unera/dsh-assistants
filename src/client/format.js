@@ -176,8 +176,7 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
       id: text(entry.id),
       name: text(entry.name),
       icon: text(entry.icon),
-      prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
-      notes: typeof entry.notes === 'string' ? entry.notes : ''
+      prompt: typeof entry.prompt === 'string' ? entry.prompt : ''
     }));
   }
   if (Array.isArray(users)) {
@@ -216,7 +215,7 @@ export function newPersonaId(prefix, taken = []) {
 
 /**
  * Copy a persona under a fresh id. The copy keeps everything a person would want
- * (prompt, notes, facts, access mode) and only changes the identity.
+ * (prompt, facts, access mode) and only changes the identity.
  */
 export function duplicatePersona(persona, taken = [], suffix = 'copy') {
   const source = persona ?? {};
@@ -242,7 +241,6 @@ export function restoreFromTemplate(persona, template) {
     ...(source.icon !== undefined ? { icon: text(source.icon) } : {}),
     prompt: typeof source.prompt === 'string' ? source.prompt : '',
     ...(source.facts !== undefined ? { facts: typeof source.facts === 'string' ? source.facts : '' } : {}),
-    ...(source.notes !== undefined ? { notes: typeof source.notes === 'string' ? source.notes : '' } : {}),
     ...(source.permission !== undefined ? { permission: text(source.permission) || null } : {})
   };
 }

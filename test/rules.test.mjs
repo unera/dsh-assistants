@@ -107,3 +107,31 @@ test('a stored permission removed from the host is dropped on load, not carried 
   }));
   assert.equal(value.users[0].permission, 'workspace-write');
 });
+
+test('a legacy notes field is folded into the prompt and never written again', async () => {
+  const { normalizeState } = await import('../lib/model.mjs');
+  const { value } = normalizeState({
+    version: 1,
+    assistants: [{ id: 'a-old', name: 'Старый', prompt: 'Ты старый.', notes: 'Любишь точность.' }],
+    users: [],
+    rules: { assistants: [], users: [] },
+    defaults: { assistant: null, user: null },
+    sessions: {},
+    memory: {}
+  });
+  assert.equal(value.assistants[0].prompt, 'Ты старый.\n\nЛюбишь точность.');
+  assert.equal('notes' in value.assistants[0], false, 'the field is gone from the model');
+
+  const roundTrip = normalizeState(JSON.parse(JSON.stringify(value)));
+  assert.equal(roundTrip.value.assistants[0].prompt, 'Ты старый.\n\nЛюбишь точность.');
+  assert.equal(JSON.stringify(roundTrip.value).includes('"notes"'), false);
+});
+
+test('notes alone becomes the prompt, an empty notes changes nothing', async () => {
+  const { normalizeState } = await import('../lib/model.mjs');
+  const base = { version: 1, users: [], rules: { assistants: [], users: [] }, defaults: {}, sessions: {}, memory: {} };
+  const onlyNotes = normalizeState({ ...base, assistants: [{ id: 'a-1', notes: 'Только заметки.' }] });
+  assert.equal(onlyNotes.value.assistants[0].prompt, 'Только заметки.');
+  const empty = normalizeState({ ...base, assistants: [{ id: 'a-2', prompt: 'Промпт.', notes: '  ' }] });
+  assert.equal(empty.value.assistants[0].prompt, 'Промпт.');
+});

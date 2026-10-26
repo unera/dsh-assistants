@@ -91,7 +91,7 @@ function Toolbar({ t, onSave, status }) {
  * @param {object} props `{t, list, template, onChange, onExport, onImport}`
  */
 function PersonaScreen(props) {
-  const { t, list, template, onChange, onExport, onImport } = props;
+  const { t, list, template, onChange, onExport, onImport, isUserScreen = false } = props;
   const [selected, setSelected] = useState(0);
   const fileInput = useRef(null);
   const current = list[selected] ?? null;
@@ -109,7 +109,6 @@ function PersonaScreen(props) {
     };
     if (base.icon !== undefined) next.icon = base.icon;
     if (base.facts !== undefined) next.facts = base.facts;
-    if (base.notes !== undefined) next.notes = base.notes;
     if (base.permission !== undefined) next.permission = base.permission;
     onChange([...list, next]);
     setSelected(list.length);
@@ -201,12 +200,15 @@ function PersonaScreen(props) {
             field(t('persona.icon'), input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) })),
             field(t('persona.id'), input({ value: current.id ?? '', disabled: true }))
           ),
-          field(t('persona.prompt'), area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) })),
+          // One text field per persona: what the assistant knows about itself, or
+          // about the person it is talking to. Everything learned along the way lives
+          // in the pair memory, not here.
+          field(
+            t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),
+            area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) })
+          ),
           current.facts !== undefined
             ? field(t('persona.facts'), area({ value: current.facts ?? '', onChange: (e) => patch({ facts: e.target.value }) }))
-            : null,
-          current.notes !== undefined
-            ? field(t('persona.notes'), area({ value: current.notes ?? '', onChange: (e) => patch({ notes: e.target.value }) }))
             : null,
           current.permission !== undefined
             ? field(
@@ -422,6 +424,7 @@ export function AssistantsPage(props) {
         h(PersonaScreen, {
           t: translate,
           list,
+          isUserScreen: !isAssistant,
           template: {
             ...(template?.[isAssistant ? 'assistant' : 'user'] ?? {}),
             idPrefix: isAssistant ? 'a' : 'u'
