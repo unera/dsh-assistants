@@ -52,7 +52,8 @@ export const CSS = `
 .da-persona-toolbar__row { align-items: stretch; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .da-persona-toolbar__row--list { min-width: 0; }
 .da-persona-toolbar__row--save { align-items: flex-start; align-self: start; }
-.da-persona-toolbar .da-button--square { flex: 0 0 auto; height: 30px; min-width: 30px; width: 30px; }
+.da-persona-toolbar__row--primary > .da-button, .da-persona-toolbar__row--files > .da-button, .da-role-preset-menu > .da-button { align-items: center; display: inline-flex; flex: 0 0 30px; height: 30px; justify-content: center; min-width: 30px; padding: 0; width: 30px; }
+.da-persona-toolbar .da-button--square { align-items: center; display: inline-flex; justify-content: center; }
 .da-role-preset-menu { position: relative; width: max-content; }
 .da-role-preset-menu__popup { background: var(--da-surface, Canvas); border: 1px solid rgba(127,127,127,.35); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); display: flex; flex-direction: column; left: 0; min-width: 180px; padding: 4px; position: absolute; top: calc(100% + 4px); z-index: 20; }
 .da-role-preset-menu__item { background: transparent; border: 0; border-radius: 6px; color: inherit; cursor: pointer; font: inherit; padding: 6px 8px; text-align: left; }
@@ -115,6 +116,7 @@ export const CSS = `
   .da-persona-toolbar__row--list { grid-column: 1 / -1; grid-row: 2; }
   .da-persona-toolbar__row--files { grid-column: 1; grid-row: 3; }
   .da-persona-toolbar__row--save { grid-column: 2; grid-row: 3; }
+  .da-persona-role-aliases { grid-template-columns: 1fr; }
   .da-footer { position: static; }
 }
 /* Cards are content-sized. Only the persona form grows; giving every card
@@ -147,6 +149,7 @@ export const CSS = `
 .da-error { color: #e05252; font-size: 12px; }
 .da-hint { font-size: 12px; opacity: .7; margin: 0; }
 .da-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.da-persona-role-aliases { display: grid; gap: 8px; grid-template-columns: 2fr 3fr; }
 /* Fields that grow sit outside the grid: a grid row is content-sized and would
    pin the textarea to its minimum. */
 .da-field--grow { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }

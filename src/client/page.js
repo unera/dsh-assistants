@@ -891,8 +891,12 @@ export function PersonaScreen(props) {
                     )
                   )
                 ),
-                field(t('persona.role'), input({ value: current.role ?? '', onChange: (e) => patchOptional('role', e.target.value) })),
-                field(t('persona.aliases'), input({ value: current.aliases ?? '', placeholder: t('persona.aliasesPlaceholder'), onChange: (e) => patchOptional('aliases', e.target.value) })),
+                h(
+                  'div',
+                  { className: 'da-persona-role-aliases' },
+                  field(t('persona.role'), input({ value: current.role ?? '', onChange: (e) => patchOptional('role', e.target.value) })),
+                  field(t('persona.aliases'), input({ value: current.aliases ?? '', placeholder: t('persona.aliasesPlaceholder'), onChange: (e) => patchOptional('aliases', e.target.value) }))
+                ),
                 // Outside the grid so it grows to the bottom of the card.
                 field(
                   t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),

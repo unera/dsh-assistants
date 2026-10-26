@@ -13,6 +13,9 @@ test('both PersonaScreen forms expose role and aliases, with four vertical toolb
   assert.match(source, /isUserScreen/);
   assert.match(styles, /grid-template-columns: auto minmax\(150px, 1fr\) auto auto/);
   assert.match(styles, /\.da-persona-toolbar__row \{[^}]*flex-direction: column/);
+  assert.match(styles, /\.da-persona-role-aliases \{[^}]*grid-template-columns: 2fr 3fr/);
+  assert.match(styles, /\.da-persona-toolbar__row--primary > \.da-button[^}]*height: 30px/);
+  assert.match(styles, /\.da-persona-toolbar__row--files > \.da-button[^}]*width: 30px/);
 });
 
 test('role and aliases keep explicit non-empty fields only', () => {

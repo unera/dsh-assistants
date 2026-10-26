@@ -11,7 +11,9 @@ test('role presets contain the nine localized roles', () => {
     assert.equal(new Set(presets.map((entry) => entry.key)).size, 9);
     for (const entry of presets) {
       assert.notEqual(entry.name, '');
+      assert.notEqual(entry.role, '');
       assert.notEqual(entry.prompt, '');
+      assert.match(entry.name, new RegExp(`${entry.role} `));
     }
   }
 });
@@ -29,7 +31,11 @@ test('applying a preset replaces name/prompt and generates a fresh icon', () => 
   const preset = rolePreset('programmer', 'ru');
   const original = { id: 'a-1', name: 'Old', icon: 'old', prompt: 'old prompt', permission: 'workspace-write' };
   const applied = applyRolePreset(original, preset, () => 'new-icon');
-  assert.deepEqual(applied, { ...original, name: 'Программист', role: 'Программист', icon: 'new-icon', prompt: preset.prompt });
+  assert.equal(applied.name, 'Программист Иннокентий');
+  assert.equal(applied.role, 'Программист');
+  assert.equal(applied.icon, 'new-icon');
+  assert.equal(applied.prompt, preset.prompt);
+  assert.equal('aliases' in applied, false);
   assert.equal(applied.permission, original.permission);
 });
 
