@@ -26,6 +26,7 @@ import {
   removeMemoryRow,
   removeItem,
   restoreFromTemplate,
+   randomIcon,
   withRuleKeys,
   showsMessageLink,
   botOptions,
@@ -324,6 +325,7 @@ function MemoryPanel({
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(null);
   const [note, setNote] = useState(null);
+  const [activeKind, setActiveKind] = useState('forUser');
   // The textarea is uncontrolled on purpose: a controlled one over a draft that lives
   // in the page would re-render every keystroke of a 1200-character field.
   const summaryDraft = useRef('');
@@ -493,11 +495,23 @@ function MemoryPanel({
         )
       )
     ),
+    h(Tabs, {
+      tabs: [
+        { id: 'forUser', label: t('memory.forUser') },
+        { id: 'aboutUser', label: t('memory.aboutUser') }
+      ],
+      active: activeKind,
+      onPick: setActiveKind,
+      label: t('tabs.memory'),
+      leftLabel: t('tabs.scrollLeft'),
+      rightLabel: t('tabs.scrollRight')
+    }),
     h(
       'div',
-      { className: 'da-memcols' },
-      column('forUser', t('memory.forUser'), forKey, t('memory.forUserHint')),
-      column('aboutUser', t('memory.aboutUser'), aboutKey)
+      { className: 'da-memcols', role: 'tabpanel', id: `da-panel-${activeKind}` },
+      activeKind === 'forUser'
+        ? column('forUser', t('memory.forUser'), forKey, t('memory.forUserHint'))
+        : column('aboutUser', t('memory.aboutUser'), aboutKey)
     )
   );
 }
@@ -642,7 +656,8 @@ export function PersonaScreen(props) {
     const next = {
       id: newPersonaId(base.idPrefix ?? 'p', list.map((entry) => entry.id)),
       name: base.name ?? '',
-      prompt: base.prompt ?? ''
+      icon: base.icon ?? randomIcon(isUserScreen ? 'user' : 'assistant'),
+       prompt: base.prompt ?? ''
     };
     if (base.icon !== undefined) next.icon = base.icon;
     if (base.permission !== undefined) next.permission = base.permission;
@@ -797,13 +812,16 @@ export function PersonaScreen(props) {
                   'div',
                   { className: 'da-grid' },
                   field(t('persona.name'), input({ value: current.name ?? '', onChange: (e) => patch({ name: e.target.value }) })),
-                  // Virtual users have no icon: they are not characters, only people.
-                  isUserScreen
-                    ? null
-                    : field(
-                        t('persona.icon'),
-                        input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) })
-                      )
+                  // Both assistants and users have a category-specific icon.
+                  field(
+                    t('persona.icon'),
+                    h(
+                      'div',
+                      { className: 'da-icon-field' },
+                      input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) }),
+                      iconButton('↻', t('persona.randomIcon'), () => patch({ icon: randomIcon(isUserScreen ? 'user' : 'assistant') }))
+                    )
+                  )
                 ),
                 // Outside the grid so it grows to the bottom of the card.
                 field(
@@ -831,7 +849,22 @@ export function PersonaScreen(props) {
   );
 }
 
+function RuleIcon({ kind }) {
+  const paths = {
+    remove: 'M6 6l12 12M18 6L6 18',
+    up: 'M12 19V5m0 0l-5 5m5-5l5 5',
+    down: 'M12 5v14m0 0l-5-5m5 5l5-5',
+    fill: 'M4 19l3.5-1 9.8-9.8a2.1 2.1 0 0 0-3-3L4.5 15.9 4 19zM13.5 6.5l3 3'
+  };
+  return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }, h('path', { d: paths[kind] }));
+}
+
+function RuleIconButton({ kind, label, disabled, onClick }) {
+  return h('button', { type: 'button', className: 'da-button da-button--ghost da-icon-button', disabled, title: label, 'aria-label': label, onClick }, h(RuleIcon, { kind }));
+}
+
 function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChange, onMove, onRemove }) {
+  const [linkPopup, setLinkPopup] = useState(false);
   const [draft, setDraft] = useState(() => ruleToDraft(rule));
   const [link, setLink] = useState('');
   const validation = validateRuleDraft(draft);
@@ -883,13 +916,11 @@ function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChang
       h(
         'span',
         { className: 'da-card__actions' },
-        h('button', { type: 'button', className: 'da-button da-button--ghost', disabled: index === 0, onClick: () => onMove(index - 1) }, '↑'),
-        h(
-          'button',
-          { type: 'button', className: 'da-button da-button--ghost', disabled: index === count - 1, onClick: () => onMove(index + 1) },
-          '↓'
-        ),
-        h('button', { type: 'button', className: 'da-button da-button--ghost', onClick: onRemove }, t('common.remove'))
+        RuleIconButton({ kind: 'remove', label: t('common.remove'), onClick: onRemove }),
+        h('span', { className: 'da-toolbar__separator', role: 'separator', 'aria-orientation': 'vertical' }),
+        RuleIconButton({ kind: 'up', label: t('rule.moveUp'), disabled: index === 0, onClick: () => onMove(index - 1) }),
+        RuleIconButton({ kind: 'down', label: t('rule.moveDown'), disabled: index === count - 1, onClick: () => onMove(index + 1) }),
+        showsMessageLink(draft.transport) ? RuleIconButton({ kind: 'fill', label: t('rule.fillLinks'), onClick: () => setLinkPopup(true) }) : null
       )
     ),
     h(
@@ -935,40 +966,26 @@ function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChang
         )
       )
     ),
-    showsMessageLink(draft.transport)
+    linkPopup && showsMessageLink(draft.transport)
       ? h(
           'div',
-          { className: 'da-link' },
-          field(
-            t('link.title'),
-            input({ value: link, placeholder: 'https://t.me/c/…', onChange: (event) => setLink(event.target.value) })
-          ),
+          { className: 'da-link-popup', role: 'dialog', 'aria-label': t('rule.fillLinks') },
+          h('p', { className: 'da-hint' }, t('rule.fillLinksHelp')),
+          input({ autoFocus: true, value: link, placeholder: 'https://t.me/c/…', onChange: (event) => setLink(event.target.value) }),
           h(
-            'button',
-            {
-              type: 'button',
-              className: 'da-button',
-              onClick: () => {
-                const parsed = parseChatLink(link);
-                if (!parsed.ok) {
-                  setDraft({ ...draft, __linkError: parsed.reason });
-                  return;
-                }
-                // The id from a private link is a group id: that is what
-                // `describeConversation` reports as `group_id`, and the third number is
-                // the topic. Writing it into `chat_id` produced rules that never matched.
-                commit({
-                  ...draft,
-                  group_id: parsed.groupId ?? '',
-                  chat_id: parsed.chatId ?? '',
-                  thread_id: parsed.threadId ?? '',
-                  __linkError: null
-                });
+            'span',
+            { className: 'da-link-popup__actions' },
+            h('button', { type: 'button', className: 'da-button', onClick: () => {
+              const parsed = parseChatLink(link);
+              if (!parsed.ok) {
+                setDraft({ ...draft, __linkError: parsed.reason });
+                return;
               }
-            },
-            t('link.apply')
+              commit({ ...draft, group_id: parsed.groupId ?? '', chat_id: parsed.chatId ?? '', thread_id: parsed.threadId ?? '', __linkError: null });
+              setLinkPopup(false);
+            } }, 'OK'),
+            h('button', { type: 'button', className: 'da-button da-button--ghost da-icon-button', title: t('common.cancel'), 'aria-label': t('common.cancel'), onClick: () => setLinkPopup(false) }, h(RuleIcon, { kind: 'remove' }))
           ),
-          h('span', { className: 'da-hint' }, t('link.hint')),
           draft.__linkError ? h('span', { className: 'da-error' }, t(draft.__linkError)) : null
         )
       : null,

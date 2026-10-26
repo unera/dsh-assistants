@@ -122,7 +122,9 @@ export const CSS = `
 .da-card--form { flex: 1 1 auto; min-height: 0; }
 .da-card__head { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .da-card__head code { opacity: .6; font-size: 11px; }
-.da-card__actions { display: flex; gap: 4px; }
+.da-card__actions { align-items: center; display: flex; gap: 4px; }
+.da-icon-button { align-items: center; display: inline-flex; justify-content: center; min-height: 28px; min-width: 28px; padding: 4px; }
+.da-toolbar__separator { background: rgba(127,127,127,.35); height: 18px; margin: 0 2px; width: 1px; }
 .da-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .da-input, .da-area { background: rgba(127,127,127,.08); border: 1px solid rgba(127,127,127,.3); border-radius: 8px; color: inherit; font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
 /* The text field takes whatever height is left in the card and scrolls inside,
