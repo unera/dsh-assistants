@@ -70,6 +70,10 @@ export const CSS = `
 .da-button--icon { align-items: center; display: flex; justify-content: center; min-width: 30px; padding: 6px 8px; }
 .da-icon-field { align-items: center; display: flex; gap: 6px; }
 .da-icon-field .da-input { flex: 1 1 auto; min-width: 0; }
+.da-icon-input { text-align: center; }
+.da-field-with-hint { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.da-button--delete { white-space: nowrap; }
+.da-persona-toolbar__row--save { gap: 6px; }
 /* The save column: one button, its own width, centred against the list. */
 .da-col--save { align-items: center; display: flex; flex-direction: column; justify-content: center; }
 /* Save button and its status: one under the other, its own width. */

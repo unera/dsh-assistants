@@ -54,7 +54,7 @@ test('applying a preset replaces name/prompt and generates a fresh icon', () => 
   const original = { id: 'a-1', name: 'Old', icon: 'old', prompt: 'old prompt', permission: 'workspace-write' };
   const applied = applyRolePreset(original, preset, () => 'new-icon');
   assert.equal(applied.name, 'Сергей Дебагов');
-  assert.equal(applied.role, 'Программист');
+  assert.equal(applied.role, 'программист');
   assert.equal(applied.icon, 'new-icon');
   assert.equal(applied.prompt, preset.prompt);
   assert.equal('aliases' in applied, false);
@@ -71,6 +71,35 @@ test('role preset creates a new persona instead of mutating the selected one', (
   const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
   assert.match(source, /onChange\(\[\.\.\.list, next\]\)/);
   assert.match(source, /setSelected\(list\.length\)/);
+});
+
+test('role menu shows only localized role labels', () => {
+  const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  assert.match(source, /presets\.map\(\(preset\)/);
+  assert.match(source, /preset\.role/);
+  assert.doesNotMatch(source, /preset\.name\)\)/);
+});
+
+test('persona details use an aliases hint and centered icon input', () => {
+  const page = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  const styles = fs.readFileSync(new URL('../src/client/styles.js', import.meta.url), 'utf8');
+  assert.match(page, /persona\.aliasesHint/);
+  assert.doesNotMatch(page, /persona\.aliasesPlaceholder/);
+  assert.match(page, /da-icon-input/);
+  assert.match(styles, /\.da-icon-input \{ text-align: center; \}/);
+});
+
+test('persona list includes an explicitly different role', () => {
+  const page = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  assert.match(page, /role !== '' && role !== name/);
+  assert.match(page, /\$\{name\} — \$\{role\}/);
+});
+
+test('delete is a localized text button in the save column', () => {
+  const page = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  assert.match(page, /da-persona-toolbar__row--save[\s\S]*common\.remove/);
+  assert.match(page, /da-button--delete/);
+  assert.doesNotMatch(page, /primary'[\\s\\S]*common\.remove/);
 });
 
 test('persona toolbar has four rows and top-aligned save', () => {

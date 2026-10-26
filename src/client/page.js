@@ -97,7 +97,7 @@ function RolePresetMenu({ t, presets, disabled, onSelect }) {
                 role: 'menuitem',
                 onClick: () => choose(preset.key)
               },
-              preset.name
+              preset.role
             )
           )
         )
@@ -795,7 +795,6 @@ export function PersonaScreen(props) {
           disabled: false,
           onSelect: applyRolePreset
         }),
-        iconButton('✕', t('common.remove'), remove, { disabled: current === null })
       ),
       h(
         'div',
@@ -815,12 +814,21 @@ export function PersonaScreen(props) {
                   title: entry.id
                 },
                 h('span', { className: 'da-item__icon' }, entry.icon ?? ''),
-                h('span', { className: 'da-item__name' }, entry.name || entry.id))
+                h('span', { className: 'da-item__name' }, (() => {
+                  const name = entry.name || entry.id;
+                  const role = String(entry.role ?? '').trim();
+                  return role !== '' && role !== name ? `${name} — ${role}` : name;
+                })()))
               )
         )
       ),
       fileOperations,
-      h('div', { className: 'da-persona-toolbar__row da-persona-toolbar__row--save' }, saveSlot)
+      h(
+        'div',
+        { className: 'da-persona-toolbar__row da-persona-toolbar__row--save' },
+        saveSlot,
+        h('button', { type: 'button', className: 'da-button da-button--delete', disabled: current === null, onClick: remove }, t('common.remove'))
+      )
     ),
     current === null
       ? h('p', { className: 'da-hint' }, t('common.empty'))
@@ -886,7 +894,7 @@ export function PersonaScreen(props) {
                     h(
                       'div',
                       { className: 'da-icon-field' },
-                      input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) }),
+                      input({ className: 'da-icon-input', value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) }),
                       iconButton('↻', t('persona.randomIcon'), () => patch({ icon: randomIcon(isUserScreen ? 'user' : 'assistant') }))
                     )
                   )
@@ -895,7 +903,7 @@ export function PersonaScreen(props) {
                   'div',
                   { className: 'da-persona-role-aliases' },
                   field(t('persona.role'), input({ value: current.role ?? '', onChange: (e) => patchOptional('role', e.target.value) })),
-                  field(t('persona.aliases'), input({ value: current.aliases ?? '', placeholder: t('persona.aliasesPlaceholder'), onChange: (e) => patchOptional('aliases', e.target.value) }))
+                  field(t('persona.aliases'), h('div', { className: 'da-field-with-hint' }, input({ value: current.aliases ?? '', onChange: (e) => patchOptional('aliases', e.target.value), 'aria-describedby': 'persona-aliases-hint' }), h('span', { id: 'persona-aliases-hint', className: 'da-hint' }, t('persona.aliasesHint'))))
                 ),
                 // Outside the grid so it grows to the bottom of the card.
                 field(
