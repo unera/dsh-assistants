@@ -138,6 +138,18 @@ test('the built bundle mounts pickers beside the host composer controls', () => 
   assert.deepEqual(warnings, [], 'no warnings when nothing is missing');
 });
 
+test('the built bundle prefers the host hero options row', () => {
+  const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+  const ctx = fakeCtx({
+    slots: ['settings.section', 'conversation.hero.options', 'conversation.input.dock', 'conversation.chat.node']
+  });
+  captureWarnings(() => assert.doesNotThrow(() => exports.apply(ctx)));
+  const picker = ctx.registered.find((entry) => entry.id === 'dsh-assistants-pickers');
+  assert.ok(picker, 'custom pickers mounted');
+  assert.equal(picker.name, 'conversation.hero.options');
+  assert.equal(picker.order, 100, 'pickers sort after host hero controls');
+});
+
 test('an official chat node that is not there is one warning, not a failure', () => {
   const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
   const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'], officialKeys: [] });

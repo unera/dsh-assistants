@@ -7,7 +7,8 @@
 //
 // Three contributions:
 //   settings.section            the admin page
-//   conversation.input.left     the two pickers in the composer row
+//   conversation.hero.options   the two pickers after host workspace/preset
+//   conversation.input.*        legacy composer fallback
 //   conversation.chat.node      the assistant's name and icon above a turn
 
 import { createElement as h } from 'react';
@@ -155,7 +156,7 @@ export function apply(ctx) {
       const ok = safeMount(ctx, name, () => {
         ctx.slots.inject(name, () =>
           ctx.slots.register(
-            { name, id: PICKERS_ID, order: 50, label: () => t('composer.hint') },
+            { name, id: PICKERS_ID, order: 100, label: () => t('composer.hint') },
             AssistantsPicker
           )
         );

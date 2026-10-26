@@ -1,14 +1,16 @@
 // Mounting helpers with no React and no DOM, so the failure behaviour that matters
 // most — "one contribution could not mount, the others still do" — is testable.
 
-// Composer slots, most specific first. This row has been renamed more than once in
-// the harness, so the plugin probes the candidates and takes the first that exists
-// instead of betting the whole client half on one name.
+// The hero options row is the preferred home: the host owns the workspace and
+// agentPreset entries there, while this plugin adds its own entries after them.
+// Older hosts expose only the composer row, so keep those names as fallbacks.
 export const COMPOSER_SLOTS = Object.freeze([
+  'conversation.hero.options',
+  'conversation.input.left',
   'conversation.input.dock',
+  'conversation.input.overlay',
   'conversation.composer.dock',
-  'conversation.input.activity',
-  'conversation.input.overlay'
+  'conversation.input.activity'
 ]);
 
 /** Prefix used only when the failure really is "this host has no such slot". */
