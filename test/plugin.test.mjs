@@ -580,7 +580,7 @@ test('an explicit "none" in the pickers leaves the section empty, rules notwiths
   // Only the fixed guidance block may remain; no persona, no user, no memory.
   assert.doesNotMatch(rendered.text, /Твоё имя/);
   assert.doesNotMatch(rendered.text, /Имя —/);
-  assert.equal(rendered.text.includes('Кеша'), false, 'the web rule did not fill the gap');
+  assert.equal(rendered.text.slice(0, rendered.text.indexOf('# доступные') < 0 ? rendered.text.length : rendered.text.indexOf('# доступные')).includes('Кеша'), false, 'the web rule did not fill the gap');
 });
 
 test('axis-specific none sentinels suppress both persona sections in the web prompt', () => {
@@ -592,7 +592,7 @@ test('axis-specific none sentinels suppress both persona sections in the web pro
   const rendered = plugin.promptFor('agent-no-no', { id: 'agent-no-no', session: { id: 'session-no-no' } });
   assert.doesNotMatch(rendered.text, /Тебя зовут|Твоё имя/);
   assert.doesNotMatch(rendered.text, /Имя —/);
-  assert.doesNotMatch(rendered.text, /Ада|Мариш|UNera|Кеша/);
+  assert.doesNotMatch(rendered.text.slice(0, rendered.text.indexOf('# доступные') < 0 ? rendered.text.length : rendered.text.indexOf('# доступные')), /Ада|Мариш|UNera|Кеша/);
 });
 
 test('an explicit picker choice beats a rule that says otherwise', () => {
@@ -604,7 +604,7 @@ test('an explicit picker choice beats a rule that says otherwise', () => {
   const rendered = plugin.promptFor('session-picked', { id: 'session-picked' });
   assert.match(rendered.text, /Твоё имя — Кеша/);
   assert.match(rendered.text, /Имя — UNera/);
-  assert.doesNotMatch(rendered.text, /Ада/);
+  assert.doesNotMatch(rendered.text.slice(0, rendered.text.indexOf('# доступные') < 0 ? rendered.text.length : rendered.text.indexOf('# доступные')), /Ада/);
 });
 
 test('with nothing chosen the rules still decide', () => {

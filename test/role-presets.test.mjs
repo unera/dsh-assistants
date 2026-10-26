@@ -29,7 +29,7 @@ test('applying a preset replaces name/prompt and generates a fresh icon', () => 
   const preset = rolePreset('programmer', 'ru');
   const original = { id: 'a-1', name: 'Old', icon: 'old', prompt: 'old prompt', permission: 'workspace-write' };
   const applied = applyRolePreset(original, preset, () => 'new-icon');
-  assert.deepEqual(applied, { ...original, name: 'Программист', icon: 'new-icon', prompt: preset.prompt });
+  assert.deepEqual(applied, { ...original, name: 'Программист', role: 'Программист', icon: 'new-icon', prompt: preset.prompt });
   assert.equal(applied.permission, original.permission);
 });
 

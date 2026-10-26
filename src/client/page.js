@@ -45,6 +45,7 @@ const field = (label, control, extra = '') =>
   h('label', { className: `da-field${extra === '' ? '' : ` ${extra}`}` }, h('span', null, label), control);
 const input = (props) => h('input', { className: 'da-input', ...props });
 const area = (props) => h('textarea', { className: 'da-area', rows: 4, ...props });
+const cleanAliases = (value) => [...new Set(String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean))].join(', ');
 const uiLanguage = (t) => {
   const marker = t('tabs.assistants');
   if (marker === 'Ассистенты') return 'ru';
@@ -691,6 +692,16 @@ export function PersonaScreen(props) {
   const patch = (fields) => {
     onChange(list.map((entry, at) => (at === selected ? { ...entry, ...fields } : entry)));
   };
+  const patchOptional = (key, value) => {
+    const normalized = key === 'aliases' ? cleanAliases(value) : String(value ?? '').trim();
+    onChange(list.map((entry, at) => {
+      if (at !== selected) return entry;
+      if (normalized !== '') return { ...entry, [key]: normalized };
+      const next = { ...entry };
+      delete next[key];
+      return next;
+    }));
+  };
 
   const add = () => {
     const base = template ?? {};
@@ -701,6 +712,8 @@ export function PersonaScreen(props) {
        prompt: base.prompt ?? ''
     };
     if (base.icon !== undefined) next.icon = base.icon;
+    if (base.role !== undefined) next.role = base.role;
+    if (base.aliases !== undefined) next.aliases = base.aliases;
     if (base.permission !== undefined) next.permission = base.permission;
     onChange([...list, next]);
     setSelected(list.length);
@@ -878,6 +891,8 @@ export function PersonaScreen(props) {
                     )
                   )
                 ),
+                field(t('persona.role'), input({ value: current.role ?? '', onChange: (e) => patchOptional('role', e.target.value) })),
+                field(t('persona.aliases'), input({ value: current.aliases ?? '', placeholder: t('persona.aliasesPlaceholder'), onChange: (e) => patchOptional('aliases', e.target.value) })),
                 // Outside the grid so it grows to the bottom of the card.
                 field(
                   t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),

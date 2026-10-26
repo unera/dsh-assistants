@@ -376,6 +376,8 @@ export function createPlugin(config = {}, deps = {}) {
       forUser: memories.forUser,
       parentAboutUser: memories.parentAboutUser,
       parentForUser: memories.parentForUser,
+      availableAssistants: store.state.assistants,
+      availableUsers: store.state.users,
       limit: settings.promptLimit,
       language: settings.promptLanguage
     });

@@ -47,11 +47,12 @@ export const CSS = `
 /* The rule list scrolls inside the panel; the add button sits under it, in flow. */
 .da-rules { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding-right: 2px; }
 .da-rules__add { align-self: flex-start; flex: 0 0 auto; }
-/* Persona controls are four explicit vertical rows: primary actions, list, file actions, save. */
-.da-persona-toolbar { display: flex; flex-direction: column; gap: 8px; }
-.da-persona-toolbar__row { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
-.da-persona-toolbar__row--list { display: flex; flex-direction: column; min-width: 0; }
-.da-persona-toolbar__row--save { align-items: flex-start; }
+/* Persona controls are four vertical stacks arranged as columns. */
+.da-persona-toolbar { align-items: start; display: grid; gap: 8px; grid-template-columns: auto minmax(150px, 1fr) auto auto; }
+.da-persona-toolbar__row { align-items: stretch; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.da-persona-toolbar__row--list { min-width: 0; }
+.da-persona-toolbar__row--save { align-items: flex-start; align-self: start; }
+.da-persona-toolbar .da-button--square { flex: 0 0 auto; height: 30px; min-width: 30px; width: 30px; }
 .da-role-preset-menu { position: relative; width: max-content; }
 .da-role-preset-menu__popup { background: var(--da-surface, Canvas); border: 1px solid rgba(127,127,127,.35); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); display: flex; flex-direction: column; left: 0; min-width: 180px; padding: 4px; position: absolute; top: calc(100% + 4px); z-index: 20; }
 .da-role-preset-menu__item { background: transparent; border: 0; border-radius: 6px; color: inherit; cursor: pointer; font: inherit; padding: 6px 8px; text-align: left; }
@@ -110,7 +111,10 @@ export const CSS = `
 .da-tab__dirty { margin-left: 5px; opacity: .8; }
 .da-glyph { display: block; }
 @media (max-width: 620px) {
-  .da-persona-toolbar__row { width: 100%; }
+  .da-persona-toolbar { grid-template-columns: auto minmax(0, 1fr); }
+  .da-persona-toolbar__row--list { grid-column: 1 / -1; grid-row: 2; }
+  .da-persona-toolbar__row--files { grid-column: 1; grid-row: 3; }
+  .da-persona-toolbar__row--save { grid-column: 2; grid-row: 3; }
   .da-footer { position: static; }
 }
 /* Cards are content-sized. Only the persona form grows; giving every card

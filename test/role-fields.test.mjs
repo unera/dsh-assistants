@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { normalizeAssistant, normalizeUser, normalizeState, effectiveRole, effectiveAliases } from '../lib/model.mjs';
+import { renderPrompt } from '../lib/prompt.mjs';
+
+
+test('both PersonaScreen forms expose role and aliases, with four vertical toolbar columns', () => {
+  const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  const styles = fs.readFileSync(new URL('../src/client/styles.js', import.meta.url), 'utf8');
+  assert.match(source, /persona\.role/);
+  assert.match(source, /persona\.aliases/);
+  assert.match(source, /isUserScreen/);
+  assert.match(styles, /grid-template-columns: auto minmax\(150px, 1fr\) auto auto/);
+  assert.match(styles, /\.da-persona-toolbar__row \{[^}]*flex-direction: column/);
+});
+
+test('role and aliases keep explicit non-empty fields only', () => {
+  const assistant = normalizeAssistant({ id: 'a-1', name: 'Kesha', role: '  Programmer ', aliases: ' coder, , developer, coder ' }).value;
+  assert.equal(assistant.role, 'Programmer');
+  assert.equal(assistant.aliases, 'coder, developer');
+  const empty = normalizeAssistant({ id: 'a-2', name: 'Ada', role: ' ', aliases: ' , ' }).value;
+  assert.equal('role' in empty, false);
+  assert.equal('aliases' in empty, false);
+});
+
+test('effective role and aliases fall back to name without persistence', () => {
+  const old = normalizeUser({ id: 'u-1', name: 'Marish' }).value;
+  assert.equal(effectiveRole(old), 'Marish');
+  assert.equal(effectiveAliases(old), 'Marish');
+  assert.equal('role' in old, false);
+  assert.equal('aliases' in old, false);
+});
+
+test('old personas without role fields remain valid', () => {
+  const state = normalizeState({ version: 1, assistants: [{ id: 'a-1', name: 'Old', prompt: 'p' }], users: [], rules: { assistants: [], users: [] } });
+  assert.equal(state.problems.length, 0);
+  assert.deepEqual(state.value.assistants[0], { id: 'a-1', name: 'Old', icon: '', prompt: 'p' });
+});
+
+test('prompt includes directory and launch instruction', () => {
+  const rendered = renderPrompt({
+    assistant: { id: 'a-1', name: 'Kesha', role: 'assistant', aliases: 'helper' },
+    user: { id: 'u-1', name: 'Marish' },
+    availableAssistants: [{ id: 'a-1', name: 'Kesha', role: 'assistant', aliases: 'helper' }],
+    availableUsers: [{ id: 'u-1', name: 'Marish' }],
+    includeMemoryRules: false
+  });
+  assert.match(rendered.text, /доступные ассистенты и пользователи/);
+  assert.match(rendered.text, /Kesha \(assistant; role: assistant; aliases: helper\)/);
+  assert.match(rendered.text, /Marish \(user; role: Marish; aliases: Marish\)/);
+  assert.match(rendered.text, /Сабагентов можно запускать по имени, роли или дополнительному имени/);
+});

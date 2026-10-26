@@ -403,6 +403,8 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
       id: text(entry.id),
       name: text(entry.name),
       icon: text(entry.icon) || randomIcon('assistant'),
+      ...(text(entry.role) === '' ? {} : { role: text(entry.role) }),
+      ...(text(entry.aliases) === '' ? {} : { aliases: [...new Set(text(entry.aliases).split(',').map((item) => item.trim()).filter(Boolean))].join(', ') }),
       prompt: typeof entry.prompt === 'string' ? entry.prompt : ''
     }));
   }
@@ -412,7 +414,9 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
       name: text(entry.name),
       prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
       icon: text(entry.icon) || randomIcon('user'),
-       permission: text(entry.permission) === '' ? null : text(entry.permission)
+      ...(text(entry.role) === '' ? {} : { role: text(entry.role) }),
+      ...(text(entry.aliases) === '' ? {} : { aliases: [...new Set(text(entry.aliases).split(',').map((item) => item.trim()).filter(Boolean))].join(', ') }),
+      permission: text(entry.permission) === '' ? null : text(entry.permission)
     }));
   }
   if (rules !== undefined && rules !== null && typeof rules === 'object') {

@@ -52,7 +52,7 @@ export function rolePresets(language = 'en') {
   const lang = ROLE_PRESET_KEYS.length > 0 && ['en', 'ru', 'zh'].includes(language) ? language : 'en';
   return ROLE_PRESET_KEYS.map((key) => {
     const [name, prompt] = ROLE_DATA[key][lang] ?? ROLE_DATA[key].en;
-    return { key, name, prompt };
+    return { key, name, role: name, prompt };
   });
 }
 
@@ -62,5 +62,5 @@ export function rolePreset(key, language = 'en') {
 
 export function applyRolePreset(persona, preset, icon) {
   if (persona === null || preset === null || preset === undefined) return persona;
-  return { ...persona, name: preset.name, icon: icon(), prompt: preset.prompt };
+  return { ...persona, name: preset.name, role: preset.role ?? preset.name, icon: icon(), prompt: preset.prompt };
 }
