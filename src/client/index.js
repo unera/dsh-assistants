@@ -12,10 +12,12 @@
 
 import { AssistantsPicker } from './composer.js';
 import { AssistantsPage } from './page.js';
+import { AssistantsPanelIcon } from './icon.js';
 import { createTurnHead, resolveOfficialNode } from './head.js';
 import { DICTIONARIES, NS } from './locales.js';
 import { mountStyle } from './styles.js';
-import { pickComposerSlot, safeMount } from './mounting.js';
+import { pickComposerSlot, safeMount as safeMountRaw } from './mounting.js';
+import { reportClient } from './api.js';
 
 export { AssistantsPage, AssistantsPicker };
 export { safeMount, pickComposerSlot, COMPOSER_SLOTS } from './mounting.js';
@@ -23,10 +25,23 @@ export { validateRuleDraft, buildSavePayload, parseChatLink, moveItem, removeIte
 export { DICTIONARIES, NS };
 
 const SETTINGS_ID = 'dsh-assistants';
+const SIDEBAR_ID = 'dsh-assistants';
 const PICKERS_ID = 'dsh-assistants-pickers';
 
 // Mounting is isolated on purpose: see `mounting.js` for why and for the probe over
 // the renamed composer slots.
+
+// What actually mounted, and what refused to. Reported to the host at the end of
+// `apply`, because a warning in the browser console is invisible in the journal.
+const mounted = [];
+const failed = [];
+
+function safeMount(ctx, label, run) {
+  const ok = safeMountRaw(ctx, label, run);
+  if (ok) mounted.push(label);
+  else failed.push({ slot: label, message: 'not mounted on this host' });
+  return ok;
+}
 
 /**
  * Client plugin entry.
@@ -78,6 +93,9 @@ export function apply(ctx) {
           name: 'settings.section',
           id: SETTINGS_ID,
           order: 30,
+          // Without `locale` the host does not inject `t` into the component and the
+          // page renders raw keys.
+          locale: NS,
           label: () => t('nav.title')
         },
         AssistantsPage
@@ -98,6 +116,30 @@ export function apply(ctx) {
       );
     });
   }
+
+  // 1b. The same page as a sidebar panel. Two entry points on purpose: if the
+  //     settings shell ever renames or gates its section slot, the page is still
+  //     reachable from the sidebar.
+  safeMount(ctx, 'sidebar.panellist', () => {
+    ctx.slots.inject('sidebar.panellist', () =>
+      ctx.slots.register(
+        {
+          name: 'sidebar.panellist',
+          id: SIDEBAR_ID,
+          order: 30,
+          locale: NS,
+          label: () => t('nav.title')
+        },
+        AssistantsPanelIcon
+      )
+    );
+  });
+
+  safeMount(ctx, 'main', () => {
+    ctx.slots.inject('main', () =>
+      ctx.slots.register({ name: 'main', key: SIDEBAR_ID, locale: NS }, AssistantsPage)
+    );
+  });
 
   // 3. The names above a turn: the assistant's over an answer (`turn-process`), the
   //    virtual user's over a human message (`user`). Both shadow the official node
@@ -124,6 +166,13 @@ export function apply(ctx) {
         )
       );
     });
+  }
+
+  // Tell the host what happened, so the journal has a line instead of silence.
+  try {
+    reportClient({ ok: failed.length === 0, mounted, failed });
+  } catch {
+    // A beacon that fails must not fail the plugin.
   }
 }
 

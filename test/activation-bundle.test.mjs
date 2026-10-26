@@ -85,7 +85,9 @@ test('the built bundle applies on a host that lacks the composer slot', () => {
 
 test('the built bundle mounts everything when the slots are all there', () => {
   const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
-  const ctx = fakeCtx({ slots: ['settings.section', 'conversation.input.dock', 'conversation.chat.node'] });
+  const ctx = fakeCtx({
+    slots: ['settings.section', 'sidebar.panellist', 'main', 'conversation.input.dock', 'conversation.chat.node']
+  });
   assert.doesNotThrow(() => exports.apply(ctx));
 
   const ids = ctx.registered.map((entry) => entry.id ?? `${entry.name}:${entry.key}`);
@@ -93,6 +95,14 @@ test('the built bundle mounts everything when the slots are all there', () => {
   assert.ok(ids.includes('dsh-assistants-pickers'), 'composer pickers');
   assert.ok(ids.includes('conversation.chat.node:turn-process'), 'assistant header');
   assert.ok(ids.includes('conversation.chat.node:user'), 'user header');
+  assert.ok(
+    ctx.registered.some((entry) => entry.name === 'sidebar.panellist' && entry.id === 'dsh-assistants'),
+    'sidebar row'
+  );
+  assert.ok(
+    ctx.registered.some((entry) => entry.name === 'main' && entry.key === 'dsh-assistants'),
+    'main panel for the sidebar row'
+  );
   assert.deepEqual(ctx.warnings, [], 'no warnings when nothing is missing');
 });
 
@@ -103,4 +113,47 @@ test('an official chat node that is not there is one warning, not a failure', ()
   const nodeWarnings = ctx.warnings.filter((message) => /official "(turn-process|user)" node not found/.test(message));
   assert.equal(nodeWarnings.length, 2, `expected two node warnings, got: ${ctx.warnings.join(' | ')}`);
   assert.ok(ctx.registered.some((entry) => entry.name === 'settings.section'));
+});
+
+test('the client reports what it mounted to the host', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  try {
+    const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+    const ctx = fakeCtx({
+      slots: ['settings.section', 'sidebar.panellist', 'main', 'conversation.input.dock', 'conversation.chat.node']
+    });
+    exports.apply(ctx);
+    const beacon = calls.find((call) => call.url.endsWith('/__as/client-report'));
+    assert.ok(beacon, 'the beacon was sent');
+    assert.equal(beacon.body.ok, true);
+    assert.ok(beacon.body.mounted.includes('settings.section'));
+    assert.ok(beacon.body.mounted.includes('sidebar.panellist'));
+    assert.deepEqual(beacon.body.failed, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a host without the sidebar still reports the failure, and stays alive', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  try {
+    const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+    const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
+    assert.doesNotThrow(() => exports.apply(ctx));
+    const beacon = calls.find((call) => call.url.endsWith('/__as/client-report'));
+    assert.equal(beacon.body.ok, false);
+    assert.ok(beacon.body.failed.some((entry) => entry.slot === 'sidebar.panellist'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

@@ -37,3 +37,7 @@ export const deleteMemory = (sessionId, id, target) =>
     method: 'POST',
     body: JSON.stringify({ session: sessionId, action: 'delete', id, target })
   });
+
+/** Beacon: tells the host what the client managed to mount, so it shows up in the journal. */
+export const reportClient = (report) =>
+  request('/client-report', { method: 'POST', body: JSON.stringify(report) }).catch(() => null);

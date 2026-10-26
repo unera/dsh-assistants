@@ -123,3 +123,15 @@ npm test             # unit tests for the pure helpers + dictionary parity
 
 The build is a single esbuild pass plus the `window.__ModuleLoader__` wrapper the
 shell expects, so `lib/client.js` is reproducible from `src/client/`.
+
+### Client beacon
+
+At the end of `apply` the bundle posts `{ok, mounted, failed}` to
+`POST /__as/client-report`; the host logs it as one line:
+
+```
+[dsh-assistants] client mounted=settings.section,sidebar.panellist,main failed=conversation.input.dock: not mounted on this host
+```
+
+Browser warnings never reach the server log, and "the page is not there" is exactly
+the report that needs a line in the journal rather than a DevTools session.
