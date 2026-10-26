@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { COMPOSER_SLOTS, pickComposerSlot, safeMount } from '../src/client/mounting.js';
+import { COMPOSER_SLOTS, SLOT_MISSING, pickComposerSlot, safeMount } from '../src/client/mounting.js';
 
 // A host that knows only the slots it really has, and throws on anything else —
 // which is what `ctx.slots.inject` does for an unknown name.
@@ -35,28 +35,53 @@ function fakeCtx({ slots = [], officialKeys = ['turn-process', 'user'] } = {}) {
   };
 }
 
-test('one missing slot does not stop the others from mounting', () => {
+test('a working mount reports success, a throwing one reports the real message', () => {
   const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
-  const mounted = safeMount(ctx, 'settings.section', () => {
+
+  const ok = safeMount(ctx, 'settings.section', () => {
     ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'x' }));
   });
-  assert.equal(mounted, true);
+  assert.deepEqual(ok, { ok: true });
 
+  const boom = safeMount(ctx, 'styles', () => {
+    throw new Error('boom');
+  });
+  assert.equal(boom.ok, false);
+  assert.equal(boom.error.kind, 'error', 'a plain exception is not a missing slot');
+  assert.equal(boom.error.message, 'boom');
+  assert.match(ctx.warnings[0], /styles failed \(error\): boom/);
+  assert.equal(ctx.registrations.length, 1, 'the working contribution is still there');
+});
+
+test('a missing slot is the one case reported as slot-missing', () => {
+  const ctx = fakeCtx({ slots: ['settings.section'] });
   const missing = safeMount(ctx, 'conversation.input.left', () => {
     ctx.slots.inject('conversation.input.left', () => {});
   });
-  assert.equal(missing, false);
-  assert.equal(ctx.warnings.length, 1);
-  assert.match(ctx.warnings[0], /conversation\.input\.left not mounted/);
-  assert.equal(ctx.registrations.length, 1, 'the working contribution is still there');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error.kind, SLOT_MISSING);
+  assert.match(missing.error.message, /not registered/);
+});
+
+test('an effect that throws is reported, not swallowed', () => {
+  const ctx = fakeCtx({ slots: [] });
+  ctx.effect = () => {
+    throw new TypeError('effect is not a function');
+  };
+  const outcome = safeMount(ctx, 'dictionaries', () => {
+    ctx.effect(() => {}, 'label');
+  });
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.error.message, 'effect is not a function');
 });
 
 test('a throwing logger still leaves the plugin able to continue', () => {
   const ctx = { logger: { warn() { throw new Error('logger is broken'); } } };
-  const mounted = safeMount(ctx, 'anything', () => {
+  const outcome = safeMount(ctx, 'anything', () => {
     throw new Error('nope');
   });
-  assert.equal(mounted, false);
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.error.message, 'nope');
 });
 
 test('the composer probe takes the first slot this host actually has', () => {

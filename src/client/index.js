@@ -37,10 +37,18 @@ const mounted = [];
 const failed = [];
 
 function safeMount(ctx, label, run) {
-  const ok = safeMountRaw(ctx, label, run);
-  if (ok) mounted.push(label);
-  else failed.push({ slot: label, message: 'not mounted on this host' });
-  return ok;
+  const outcome = safeMountRaw(ctx, label, run);
+  if (outcome.ok) {
+    mounted.push(label);
+    return true;
+  }
+  failed.push({
+    slot: label,
+    kind: outcome.error?.kind ?? 'error',
+    message: outcome.error?.message ?? 'unknown failure',
+    stack: outcome.error?.stack ?? ''
+  });
+  return false;
 }
 
 /**
@@ -170,7 +178,14 @@ export function apply(ctx) {
 
   // Tell the host what happened, so the journal has a line instead of silence.
   try {
-    reportClient({ ok: failed.length === 0, mounted, failed });
+    reportClient({
+      ok: failed.length === 0,
+      mounted,
+      failed,
+      // One look at what the host actually handed us: a client context without
+      // `effect`/`slots` would explain exactly this kind of total failure.
+      context: Object.keys(ctx ?? {})
+    });
   } catch {
     // A beacon that fails must not fail the plugin.
   }

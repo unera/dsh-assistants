@@ -151,3 +151,19 @@ test('POST /__as/client-report is logged and shows up in diag', async () => {
   assert.equal(diag.json.client.failed[0].slot, 'sidebar.panellist');
   assert.equal(typeof diag.json.client.at, 'number');
 });
+
+test('the client report keeps the real error kind and the context keys', async () => {
+  const { routes } = harness();
+  await call(routes.handler, 'POST', '/__as/client-report', {
+    ok: false,
+    mounted: ['settings.section'],
+    failed: [{ slot: 'styles', kind: 'error', message: 'effect is not a function', stack: 'at apply' }],
+    context: ['effect', 'slots', 'locale']
+  });
+  const diag = await call(routes.handler, 'GET', '/__as/diag');
+  const failed = diag.json.client.failed[0];
+  assert.equal(failed.kind, 'error');
+  assert.equal(failed.message, 'effect is not a function');
+  assert.equal(failed.stack, 'at apply');
+  assert.deepEqual(diag.json.client.context, ['effect', 'slots', 'locale']);
+});

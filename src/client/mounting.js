@@ -11,8 +11,12 @@ export const COMPOSER_SLOTS = Object.freeze([
   'conversation.input.overlay'
 ]);
 
+/** Prefix used only when the failure really is "this host has no such slot". */
+export const SLOT_MISSING = 'slot-missing';
+
 /**
- * Run one mount, isolating its failure.
+ * Turn a thrown value into something a report can carry: the real message, the
+ * first stack frames, and whether this was the one expected failure (no such slot).
  *
  * `ctx.slots.inject` throws when the slot does not exist on this host, and an
  * exception escaping `apply` marks the entire client bundle as failed: the user
@@ -23,17 +27,36 @@ export const COMPOSER_SLOTS = Object.freeze([
  * @param {Function} run the mount
  * @returns {boolean} whether it mounted
  */
+export function describeError(error) {
+  const message = typeof error?.message === 'string' && error.message !== '' ? error.message : String(error);
+  const stack =
+    typeof error?.stack === 'string'
+      ? error.stack
+          .split('\n')
+          .slice(1, 4)
+          .map((line) => line.trim())
+          .join(' | ')
+      : '';
+  const slotMissing = /not registered|no such slot|unknown slot|slot .*does not exist|is not a slot/i.test(message);
+  return { kind: slotMissing ? SLOT_MISSING : 'error', message, stack };
+}
+
 export function safeMount(ctx, label, run) {
   try {
     run();
-    return true;
+    return { ok: true };
   } catch (error) {
+    // The real message matters: "not mounted on this host" hid the actual cause of a
+    // failure that had nothing to do with slots.
+    const detail = describeError(error);
     try {
-      ctx?.logger?.warn?.(`[dsh-assistants] ${label} not mounted: ${error?.message ?? String(error)}`);
+      ctx?.logger?.warn?.(
+        `[dsh-assistants] ${label} failed (${detail.kind}): ${detail.message}${detail.stack ? ` @ ${detail.stack}` : ''}`
+      );
     } catch {
       // A logger that throws must not defeat the point of this helper.
     }
-    return false;
+    return { ok: false, error: detail };
   }
 }
 
