@@ -24,6 +24,11 @@ export { safeMount, pickComposerSlot, COMPOSER_SLOTS } from './mounting.js';
 export { validateRuleDraft, buildSavePayload, parseChatLink, moveItem, removeItem } from './format.js';
 export { DICTIONARIES, NS };
 
+// Client services are declared, not grabbed: without this the host refuses the
+// property access itself ("cannot get property \"locale\" without inject"), and
+// every contribution fails at once. `dsh-skills` declares the same shape.
+export const inject = ['slots', 'locale', 'logger'];
+
 const SETTINGS_ID = 'dsh-assistants';
 const SIDEBAR_ID = 'dsh-assistants-panel';
 const PICKERS_ID = 'dsh-assistants-pickers';

@@ -37,22 +37,30 @@ export const CSS = `
 .da-head { align-items: center; display: flex; gap: 6px; font-size: 12px; opacity: .8; }
 `;
 
-const MARKER = 'dsh-assistants:styles';
+// The element is kept in a closure and removed by the disposer. Looking it up with
+// `querySelector('style[data-dsh-assistants:styles]')` was the bug: a colon inside
+// an attribute selector is invalid CSS, and the browser threw instead of matching.
+let mounted = null;
 
 /** Mount the stylesheet; returns a disposer. */
 export function mountStyle(documentRef = globalThis.document) {
   if (documentRef === undefined || documentRef === null) return () => {};
-  const existing = documentRef.querySelector(`style[data-${MARKER}]`);
-  if (existing !== null) return () => {};
+  if (mounted !== null) {
+    return () => {
+      // A second mount does not own the element; the first disposer removes it.
+    };
+  }
   const element = documentRef.createElement('style');
-  element.setAttribute(`data-${MARKER}`, '');
+  element.setAttribute('data-plugin', 'dsh-assistants');
   element.textContent = CSS;
   documentRef.head.appendChild(element);
+  mounted = element;
   return () => {
     try {
       element.remove();
     } catch {
       // already gone
     }
+    if (mounted === element) mounted = null;
   };
 }
