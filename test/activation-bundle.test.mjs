@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Loads the *built* bundle the way the shell does — through
+// `window.__ModuleLoader__.load({ id, factory })` — and applies it to a fake client
+// context that knows only the slots the real host registers.
+//
+// This is the test that would have caught "Failed to load plugins": the bundle is a
+// script with a React stub, so a missing slot has to be a warning, not a throw.
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const code = readFileSync(join(root, 'lib/client.js'), 'utf8');
+
+function loadBundle(requireStub) {
+  let exported = null;
+  const window = {
+    __ModuleLoader__: {
+      load: ({ factory }) => {
+        exported = factory(requireStub);
+      }
+    }
+  };
+  // eslint-disable-next-line no-new-func
+  new Function('window', code)(window);
+  assert.ok(exported !== null, 'the bundle registered a factory');
+  return exported;
+}
+
+const reactStub = {
+  createElement: () => ({}),
+  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+  useEffect: () => {},
+  useMemo: (factory) => factory(),
+  useCallback: (fn) => fn,
+  useRef: (value) => ({ current: value }),
+  Fragment: 'fragment'
+};
+
+function fakeCtx({ slots, officialKeys = ['turn-process', 'user'] }) {
+  const warnings = [];
+  const registered = [];
+  return {
+    warnings,
+    registered,
+    logger: { warn: (message) => warnings.push(String(message)), info: () => {}, error: () => {} },
+    locale: { bind: () => (key) => key, register: () => {}, addLanguage: () => () => {} },
+    effect: (factory) => factory(),
+    slots: {
+      inject(name, run) {
+        if (!slots.includes(name)) throw new Error(`slot "${name}" is not registered`);
+        run();
+      },
+      register(options) {
+        registered.push(options);
+        return () => {};
+      },
+      entries(name) {
+        if (name !== 'conversation.chat.node') return [];
+        return officialKeys.map((key) => ({ options: { key }, component: () => null }));
+      }
+    }
+  };
+}
+
+test('the built bundle applies on a host that lacks the composer slot', () => {
+  const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+  const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
+  assert.doesNotThrow(() => exports.apply(ctx));
+
+  const names = ctx.registered.map((entry) => entry.name ?? entry.key);
+  assert.ok(ctx.registered.some((entry) => entry.name === 'settings.section'), 'the page mounted');
+  assert.equal(
+    ctx.registered.some((entry) => entry.id === 'dsh-assistants-pickers'),
+    false,
+    'the pickers are absent, because their slot is absent'
+  );
+  assert.ok(
+    ctx.warnings.some((message) => /pickers stay off|not mounted/.test(message)),
+    `expected a warning, got: ${ctx.warnings.join(' | ')}`
+  );
+  assert.ok(names.length >= 1);
+});
+
+test('the built bundle mounts everything when the slots are all there', () => {
+  const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+  const ctx = fakeCtx({ slots: ['settings.section', 'conversation.input.dock', 'conversation.chat.node'] });
+  assert.doesNotThrow(() => exports.apply(ctx));
+
+  const ids = ctx.registered.map((entry) => entry.id ?? `${entry.name}:${entry.key}`);
+  assert.ok(ids.includes('dsh-assistants'), 'settings page');
+  assert.ok(ids.includes('dsh-assistants-pickers'), 'composer pickers');
+  assert.ok(ids.includes('conversation.chat.node:turn-process'), 'assistant header');
+  assert.ok(ids.includes('conversation.chat.node:user'), 'user header');
+  assert.deepEqual(ctx.warnings, [], 'no warnings when nothing is missing');
+});
+
+test('an official chat node that is not there is one warning, not a failure', () => {
+  const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+  const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'], officialKeys: [] });
+  assert.doesNotThrow(() => exports.apply(ctx));
+  const nodeWarnings = ctx.warnings.filter((message) => /official "(turn-process|user)" node not found/.test(message));
+  assert.equal(nodeWarnings.length, 2, `expected two node warnings, got: ${ctx.warnings.join(' | ')}`);
+  assert.ok(ctx.registered.some((entry) => entry.name === 'settings.section'));
+});
