@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   SUMMARY_LIMIT,
+  SUMMARY_MAX_TOKENS,
   bucketKeyFor,
   clampSummary,
   buildFactsMarkdown,
@@ -32,10 +33,10 @@ test('a long answer is cut on a sentence boundary, not mid-word', () => {
 });
 
 test('the model prompt carries the facts and the limit', () => {
-  const messages = summaryMessages({ rows: [{ text: 'любит краткость' }, 'живёт в Германии'], limit: 1200 });
-  assert.equal(messages.length, 2);
-  assert.match(messages[0].content, /1200/);
-  assert.match(messages[1].content, /- любит краткость\n- живёт в Германии/);
+  const { system, messages } = summaryMessages({ rows: [{ text: 'любит краткость' }, 'живёт в Германии'], limit: 1200 });
+  assert.match(system, /1200/);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].content, /- любит краткость\n- живёт в Германии/);
 });
 
 test('without the llm service the summariser says so instead of guessing', async () => {
@@ -84,7 +85,7 @@ test('the model receives markdown with both sections, rules first', async () => 
   const summariser = createSummariser({
     resolveService: () => ({
       async *stream(options) {
-        sent = options.messages;
+        sent = options;
         yield { type: 'text-delta', text: 'сводка' };
       }
     }),
@@ -92,9 +93,13 @@ test('the model receives markdown with both sections, rules first', async () => 
   });
   await summariser.summarise({ forUser: [{ text: 'без воды' }], aboutUser: [{ text: 'любит краткость' }] });
   assert.equal(
-    sent[1].content,
+    sent.messages[0].content,
     '## прочие правила для ассистента\n- без воды\n\n## информация о пользователе\n- любит краткость'
   );
+  assert.match(sent.system, /сводк/i);
+  assert.equal(sent.maxTokens, 1400);
+  assert.ok(sent.signal instanceof AbortSignal, 'the call is abortable');
+  assert.deepEqual({ provider: sent.provider, model: sent.model }, { provider: 'p', model: 'm' });
 });
 
 test('an empty bucket leaves its section out of the markdown', () => {
@@ -152,4 +157,35 @@ test('the call goes out with the resolved provider and model', async () => {
   assert.equal(result.ok, true);
   assert.equal(seen.provider, 'deepseek');
   assert.equal(seen.model, 'deepseek-chat');
+});
+
+test('the call carries a 90-second abort signal and the compaction token budget', async () => {
+  let seen = null;
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream(options) {
+        seen = options;
+        yield { type: 'text-delta', text: 'сводка' };
+      }
+    }),
+    resolveModel: () => ({ currentSelection: () => ({ provider: 'p', model: 'm' }) })
+  });
+  await summariser.summarise({ aboutUser: [{ text: 'факт' }] });
+  assert.equal(seen.maxTokens, SUMMARY_MAX_TOKENS);
+  assert.equal(typeof seen.system, 'string');
+  assert.ok(seen.signal instanceof AbortSignal);
+  assert.equal(seen.signal.aborted, false);
+});
+
+test('a stream failure is reported as llm-error, not swallowed', async () => {
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream() {
+        yield { type: 'text-delta', text: 'начало' };
+        throw new Error('provider fell over');
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  assert.deepEqual(await summariser.summarise({ aboutUser: [{ text: 'x' }] }), { ok: false, error: 'llm-error' });
 });

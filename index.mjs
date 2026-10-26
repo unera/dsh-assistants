@@ -352,8 +352,10 @@ export function createPlugin(config = {}, deps = {}) {
           // Read at call time, with the captured value first: `inject` may have fired
           // before or after the service appeared, and `ctx.get` is what the probe on
           // the live host proved works either way.
-          resolveService: () => captured.llm ?? liveService('llm'),
-          resolveModel: () => captured.agentDefaultModel ?? liveService('agentDefaultModel')
+          // Read at call time first, exactly like dsh-agent-profiles does it: the
+          // captured value is only a fallback for a context where get() is unavailable.
+          resolveService: () => liveService('llm') ?? captured.llm,
+          resolveModel: () => liveService('agentDefaultModel') ?? captured.agentDefaultModel
         });
       }
       if (permission === null) {
