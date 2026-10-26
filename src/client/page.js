@@ -22,6 +22,7 @@ import {
   removeItem,
   restoreFromTemplate,
   showsMessageLink,
+  botOptions,
   transportOptions,
   validateRuleDraft,
   visibleConditions
@@ -392,7 +393,7 @@ function PersonaScreen(props) {
   );
 }
 
-function RuleRow({ t, rule, personas, index, count, onChange, onMove, onRemove }) {
+function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChange, onMove, onRemove }) {
   const [draft, setDraft] = useState(() => ruleToDraft(rule));
   const [link, setLink] = useState('');
   const validation = validateRuleDraft(draft);
@@ -408,6 +409,31 @@ function RuleRow({ t, rule, personas, index, count, onChange, onMove, onRemove }
       t(conditionLabel(key)),
       input({ value: draft[key] ?? '', onChange: (event) => commit({ ...draft, [key]: event.target.value }) })
     );
+
+  // `bot_id` is an internal dsh-im id, not something a person can type: offer the
+  // bots the host actually has. Without them the select keeps only "none" and says
+  // why, instead of presenting a free field that would silently never match.
+  const botField = () => {
+    const options = botOptions(bots, draft.transport);
+    const known = options.some((option) => option.value === (draft.bot_id ?? ''));
+    return field(
+      t('rule.bot'),
+      h(
+        'select',
+        {
+          className: 'da-input',
+          value: draft.bot_id ?? '',
+          onChange: (event) => commit({ ...draft, bot_id: event.target.value })
+        },
+        h('option', { value: '' }, t('common.none')),
+        ...options.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
+        // A rule saved earlier may point at a bot that is gone; keep it visible
+        // rather than silently turning the rule into something else.
+        !known && (draft.bot_id ?? '') !== '' ? h('option', { value: draft.bot_id }, draft.bot_id) : null
+      ),
+      botsAvailable ? null : h('span', { className: 'da-hint' }, t('rule.botsUnavailable'))
+    );
+  };
 
   return h(
     'article',
@@ -443,10 +469,12 @@ function RuleRow({ t, rule, personas, index, count, onChange, onMove, onRemove }
           // One option per real transport, each with its own label. The old code
           // labelled every entry "Telegram", which is where three identical rows came
           // from — the values were right, the captions were not.
-          ...transportOptions().map((row) => h('option', { key: row.value || '__none', value: row.value }, t(row.labelKey)))
+          ...transportOptions(bots).map((row) =>
+            h('option', { key: row.value || '__none', value: row.value }, t(row.labelKey))
+          )
         )
       ),
-      ...visibleConditions(draft.transport).map((key) => conditionField(key)),
+      ...visibleConditions(draft.transport).map((key) => (key === 'bot_id' ? botField() : conditionField(key))),
       field(
         t('rule.assign'),
         h(
@@ -526,6 +554,8 @@ export function AssistantsPage(props) {
   const usersView = users ?? data.users;
   const rulesView = rules ?? data.rules;
   const template = state?.template ?? null;
+  const bots = Array.isArray(state?.bots?.bots) ? state.bots.bots : [];
+  const botsAvailable = state?.bots?.available === true;
 
   const personaById = useMemo(() => {
     const map = new Map();
@@ -681,6 +711,8 @@ export function AssistantsPage(props) {
             t: translate,
             rule,
             personas,
+            bots,
+            botsAvailable,
             index,
             count: list.length,
             onChange: (next) => setList(list.map((item, at) => (at === index ? next : item))),

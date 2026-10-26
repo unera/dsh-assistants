@@ -68,6 +68,11 @@ export function pickState(state) {
       user: value.defaults?.user ?? null
     },
     sessions: value.sessions ?? {},
-    memory: value.memory ?? {}
+    memory: value.memory ?? {},
+    // Bots and the persona template travel with the state: the rule form needs
+    // them before anything can be edited.
+    bots: Array.isArray(value.bots?.bots) ? value.bots.bots : [],
+    botsAvailable: value.bots?.available === true,
+    template: value.template ?? null
   };
 }

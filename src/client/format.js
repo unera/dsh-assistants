@@ -21,11 +21,10 @@ const text = (value) => (typeof value === 'string' ? value.trim() : '');
  * Every IM channel `@xmanrui/dsh-im` implements, with what a rule can bind on and
  * what the channel's own quirks are.
  *
- * `host: true` means the host can actually produce this transport today — a channel
- * package is installed and `describeConversation` names it. Entries with `host: false`
- * are known to dsh-im but are not offered in the form: a rule for them could never
- * match, and a picker full of dead options is worse than a short one. Flip the flag
- * when the channel is installed; nothing else has to change.
+ * Availability is not declared here: a channel appears in the interface only when
+ * the host reports a configured bot of that channel (`/__as/bots` →
+ * `dshIm.listBots()`). The table only says what a channel's rules can bind on and
+ * which quirks its UI has.
  *
  * `link: true` means "a message link can be parsed into chat_id/thread_id". That is a
  * channel quirk, not a generic ability: Telegram has it, the others have their own
@@ -37,7 +36,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.telegram',
     fields: ['bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id'],
     link: true,
-    host: true,
     nuance: 'messageLink'
   },
   {
@@ -45,7 +43,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.discord',
     fields: ['bot_id', 'group_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'guildChannel'
   },
   {
@@ -53,7 +50,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.slack',
     fields: ['bot_id', 'group_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'workspaceChannel'
   },
   {
@@ -61,7 +57,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.matrix',
     fields: ['bot_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'roomId'
   },
   {
@@ -69,7 +64,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.whatsapp',
     fields: ['bot_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'jid'
   },
   {
@@ -77,7 +71,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.email',
     fields: ['sender_id'],
     link: false,
-    host: false,
     nuance: 'addressOnly'
   },
   {
@@ -85,7 +78,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.imessage',
     fields: ['sender_id'],
     link: false,
-    host: false,
     nuance: 'addressOnly'
   },
   {
@@ -93,7 +85,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.feishu',
     fields: ['bot_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'chatId'
   },
   {
@@ -101,7 +92,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.dingtalk',
     fields: ['bot_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'chatId'
   },
   {
@@ -109,7 +99,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.wecom',
     fields: ['bot_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'chatId'
   },
   {
@@ -117,7 +106,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.wecomApp',
     fields: ['bot_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'chatId'
   },
   {
@@ -125,7 +113,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.qq',
     fields: ['bot_id', 'group_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'groupChannel'
   },
   {
@@ -133,7 +120,6 @@ export const CHANNELS = Object.freeze([
     labelKey: 'transport.weixin',
     fields: ['bot_id', 'chat_id', 'sender_id'],
     link: false,
-    host: false,
     nuance: 'chatId'
   }
 ]);
@@ -141,11 +127,25 @@ export const CHANNELS = Object.freeze([
 /** The non-IM transports the host can name on its own. */
 export const HOST_TRANSPORTS = Object.freeze(['web', 'cron']);
 
-/** Only Telegram for now: the rest are declared above but not offered. */
-export const TRANSPORTS = Object.freeze([
-  ...HOST_TRANSPORTS,
-  ...CHANNELS.filter((channel) => channel.host).map((channel) => channel.value)
-]);
+/** Channels that actually have a configured bot, in table order. */
+export function configuredChannels(bots) {
+  const present = new Set();
+  for (const bot of Array.isArray(bots) ? bots : []) {
+    const channel = typeof bot?.channel === 'string' ? bot.channel : '';
+    if (channel !== '') present.add(channel);
+  }
+  return CHANNELS.filter((channel) => present.has(channel.value.replace(/^im:/, ''))).map(
+    (channel) => channel.value
+  );
+}
+
+/** Every transport the host can produce right now: its own, plus live channels. */
+export function transportsFor(bots) {
+  return [...HOST_TRANSPORTS, ...configuredChannels(bots)];
+}
+
+/** Kept for callers that have no bot list: only the host's own transports. */
+export const TRANSPORTS = Object.freeze([...HOST_TRANSPORTS]);
 
 /** The one transport whose sessions carry a message link worth pasting. */
 export const TELEGRAM = 'im:telegram';
@@ -179,12 +179,12 @@ export function visibleConditions(transport) {
  * a select with three identical "Telegram" entries came from labelling every option
  * with the same string.
  */
-export function transportOptions() {
+export function transportOptions(bots = []) {
   const rows = [{ value: '', labelKey: 'common.none' }];
   for (const value of HOST_TRANSPORTS) rows.push({ value, labelKey: `transport.${value}` });
-  for (const channel of CHANNELS) {
-    if (!channel.host) continue;
-    rows.push({ value: channel.value, labelKey: channel.labelKey });
+  for (const value of configuredChannels(bots)) {
+    const channel = channelOf(value);
+    rows.push({ value, labelKey: channel?.labelKey ?? 'common.none' });
   }
   const seen = new Set();
   return rows.filter((row) => {
@@ -219,7 +219,10 @@ export function validateRuleDraft(draft) {
     const raw = text(value[field]);
     if (raw === '') continue;
     if (field === 'transport') {
-      if (!TRANSPORTS.includes(raw)) errors.push('rule.transportInvalid');
+      // Any transport the host can name is valid: its own two, or a channel that the
+      // table knows (a rule may be saved before that channel's bot is configured).
+      const known = HOST_TRANSPORTS.includes(raw) || channelOf(raw) !== null;
+      if (!known) errors.push('rule.transportInvalid');
       else rule.transport = raw;
       continue;
     }
@@ -471,4 +474,18 @@ export function parseImport(raw) {
           : undefined
     }
   };
+}
+
+/**
+ * The bot choices for one transport: the configured bots of that channel.
+ *
+ * A rule's `bot_id` is an internal dsh-im id, so it can only ever be picked from
+ * this list — typing it by hand was the bug this replaces.
+ */
+export function botOptions(bots, transport) {
+  const channel = typeof transport === 'string' ? transport.replace(/^im:/, '') : '';
+  if (channel === '') return [];
+  return (Array.isArray(bots) ? bots : [])
+    .filter((bot) => (typeof bot?.channel === 'string' ? bot.channel : '') === channel)
+    .map((bot) => ({ value: bot.id, label: bot.label ?? bot.id }));
 }

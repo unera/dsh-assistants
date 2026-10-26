@@ -21,6 +21,7 @@ import { createIdentityResolver } from './lib/identity.mjs';
 import { createResolver } from './lib/resolve.mjs';
 import { createPermissionApplier } from './lib/permission.mjs';
 import { createRoutes } from './lib/routes.mjs';
+import { createBotDirectory } from './lib/bots.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 
@@ -140,7 +141,17 @@ export function createPlugin(config = {}, deps = {}) {
 
   const resolver = createResolver({ store, identity: identityProxy, log });
   const clientReports = { last: null };
-  const routes = createRoutes({ store, resolver, memory, log, clientReports });
+  let bots = deps.bots ?? null;
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    clientReports,
+    get bots() {
+      return bots;
+    }
+  });
 
   /** Parent pair of a subagent session, or null. */
   function parentResolvedOf(agent) {
@@ -264,6 +275,12 @@ export function createPlugin(config = {}, deps = {}) {
       if (identity === null) {
         identity = createIdentityResolver({
           home: settings.home,
+          log,
+          resolveService: () => (typeof ctx?.get === 'function' ? ctx.get('dshIm') ?? null : null)
+        });
+      }
+      if (bots === null) {
+        bots = createBotDirectory({
           log,
           resolveService: () => (typeof ctx?.get === 'function' ? ctx.get('dshIm') ?? null : null)
         });
