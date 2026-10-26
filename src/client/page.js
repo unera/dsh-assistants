@@ -683,65 +683,59 @@ export function PersonaScreen(props) {
 
   const applyRolePreset = (key) => {
     const preset = rolePresets(uiLanguage(t)).find((entry) => entry.key === key);
-    if (preset === undefined || current === null) return;
-    onChange(list.map((entry, at) => at === selected
-      ? applyRolePreset(entry, preset, () => randomIcon(isUserScreen ? 'user' : 'assistant'))
-      : entry
-    ));
+    if (preset === undefined) return;
+    const base = template ?? {};
+    const next = {
+      id: newPersonaId(base.idPrefix ?? (isUserScreen ? 'u' : 'p'), list.map((entry) => entry.id)),
+      name: preset.name,
+      icon: randomIcon(isUserScreen ? 'user' : 'assistant'),
+      prompt: preset.prompt
+    };
+    if (base.permission !== undefined) next.permission = base.permission;
+    onChange([...list, next]);
+    setSelected(list.length);
   };
+
+  const fileOperations = h(
+    'div',
+    { className: 'da-persona-toolbar__row da-persona-toolbar__row--files' },
+    iconButton('⧉', t('common.duplicate'), duplicate, { disabled: current === null }),
+    iconButton(h(PageArrow, { direction: 'in' }), t('common.import'), () => fileInput.current?.click()),
+    iconButton(h(PageArrow, { direction: 'out' }), t('common.export'), onExport),
+    h('input', {
+      ref: fileInput,
+      type: 'file',
+      accept: 'application/json,.json',
+      style: { display: 'none' },
+      onChange: async (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (file === undefined) return;
+        try {
+          await onImport(await readAsText(file));
+        } catch (failure) {
+          await onImport(`{"broken": "${failure?.message ?? failure}"}`);
+        }
+      }
+    })
+  );
 
   return h(
     'section',
     { className: 'da-section' },
     h(
       'div',
-      { className: 'da-columns' },
-      // Left: the four verbs that act on the set.
+      { className: 'da-persona-toolbar' },
       h(
         'div',
-        { className: 'da-col da-col--tools' },
+        { className: 'da-persona-toolbar__row da-persona-toolbar__row--primary' },
         iconButton('+', t('common.add'), add),
-        iconButton('⧉', t('common.duplicate'), duplicate, { disabled: current === null }),
-        iconButton('✕', t('common.remove'), remove, { disabled: current === null })
-      ),
-      // Middle: the heading glued to its list, no gap between them.
-      h(
-        'div',
-        { className: 'da-col da-col--main' },
-        h('h2', { className: 'da-list__title' }, title),
-        h(
-          'div',
-          { className: 'da-list' },
-          list.length === 0
-            ? h('span', { className: 'da-hint da-list__empty' }, t('common.empty'))
-            : list.map((entry, index) =>
-                h(
-                  'button',
-                  {
-                    key: entry.id,
-                    type: 'button',
-                    className: `da-item${index === selected ? ' da-item--active' : ''}`,
-                    onClick: () => setSelected(index),
-                    title: entry.id
-                  },
-                  h('span', { className: 'da-item__icon' }, entry.icon ?? ''),
-                  h('span', { className: 'da-item__name' }, entry.name || entry.id)
-                )
-              )
-        )
-      ),
-      // Third: the two file operations and restore.
-      h(
-        'div',
-        { className: 'da-col da-col--tools' },
-        iconButton(h(PageArrow, { direction: 'in' }), t('common.import'), () => fileInput.current?.click()),
-        iconButton(h(PageArrow, { direction: 'out' }), t('common.export'), onExport),
+        iconButton('↺', t('common.restore'), restore, { disabled: current === null || template === null }),
         h(
           'select',
           {
             className: 'da-input da-role-presets',
             value: '',
-            disabled: current === null,
             'aria-label': t('persona.rolePreset'),
             onChange: (event) => {
               applyRolePreset(event.target.value);
@@ -751,25 +745,32 @@ export function PersonaScreen(props) {
           h('option', { value: '' }, t('persona.rolePreset')),
           ...rolePresets(uiLanguage(t)).map((preset) => h('option', { key: preset.key, value: preset.key }, preset.name))
         ),
-        h('input', {
-          ref: fileInput,
-          type: 'file',
-          accept: 'application/json,.json',
-          style: { display: 'none' },
-          onChange: async (event) => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file === undefined) return;
-            try {
-              await onImport(await readAsText(file));
-            } catch (failure) {
-              await onImport(`{"broken": "${failure?.message ?? failure}"}`);
-            }
-          }
-        })
+        iconButton('✕', t('common.remove'), remove, { disabled: current === null })
       ),
-      // Fourth: the one save for the whole page, with its status underneath.
-      h('div', { className: 'da-col da-col--save' }, saveSlot)
+      h(
+        'div',
+        { className: 'da-persona-toolbar__row da-persona-toolbar__row--list' },
+        h('h2', { className: 'da-list__title' }, title),
+        h(
+          'div',
+          { className: 'da-list' },
+          list.length === 0
+            ? h('span', { className: 'da-hint da-list__empty' }, t('common.empty'))
+            : list.map((entry, index) =>
+                h('button', {
+                  key: entry.id,
+                  type: 'button',
+                  className: `da-item${index === selected ? ' da-item--active' : ''}`,
+                  onClick: () => setSelected(index),
+                  title: entry.id
+                },
+                h('span', { className: 'da-item__icon' }, entry.icon ?? ''),
+                h('span', { className: 'da-item__name' }, entry.name || entry.id))
+              )
+        )
+      ),
+      fileOperations,
+      h('div', { className: 'da-persona-toolbar__row da-persona-toolbar__row--save' }, saveSlot)
     ),
     current === null
       ? h('p', { className: 'da-hint' }, t('common.empty'))

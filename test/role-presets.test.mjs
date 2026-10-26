@@ -38,3 +38,19 @@ test('final prompt UI uses plugin text, not the assembled host prompt', () => {
   assert.match(source, /value:\s*text/);
   assert.doesNotMatch(source, /value:\s*full\s*!==\s*null\s*&&\s*full\.available/);
 });
+
+test('role preset creates a new persona instead of mutating the selected one', () => {
+  const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  assert.match(source, /onChange\(\[\.\.\.list, next\]\)/);
+  assert.match(source, /setSelected\(list\.length\)/);
+});
+
+test('persona toolbar has four rows and top-aligned save', () => {
+  const page = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  const styles = fs.readFileSync(new URL('../src/client/styles.js', import.meta.url), 'utf8');
+  assert.match(page, /da-persona-toolbar__row--primary/);
+  assert.match(page, /da-persona-toolbar__row--list/);
+  assert.match(page, /da-persona-toolbar__row--files/);
+  assert.match(page, /da-persona-toolbar__row--save/);
+  assert.match(styles, /\.da-persona-toolbar__row--save \{ align-items: flex-start;/);
+});

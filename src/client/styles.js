@@ -47,17 +47,13 @@ export const CSS = `
 /* The rule list scrolls inside the panel; the add button sits under it, in flow. */
 .da-rules { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding-right: 2px; }
 .da-rules__add { align-self: flex-start; flex: 0 0 auto; }
-/* Three columns: verbs on the left, the list in the middle, order and files on
-   the right. The middle column is the one that stretches; the side columns only
-   ever hold icon buttons and stay as tall as the list. */
-.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto auto; }
-.da-col--tools { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
-.da-col--main { display: flex; flex-direction: column; min-width: 0; }
+/* Persona controls are four explicit rows: primary actions, list, file actions, save. */
+.da-persona-toolbar { display: flex; flex-direction: column; gap: 8px; }
+.da-persona-toolbar__row { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 4px; }
+.da-persona-toolbar__row--list { display: flex; flex-direction: column; min-width: 0; }
+.da-persona-toolbar__row--save { align-items: flex-start; }
 .da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
-/* The list is capped, not stretched: the block is as tall as the list, and the two
-   button columns stretch to that height. With restore moved to the right column the
-   left column no longer sets the height, so the cap (150px) is what you see. */
-.da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 0 0 10px 10px; border-top: none; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 96px; max-height: 150px; overflow: auto; }
+.da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 0 0 10px 10px; border-top: none; display: flex; flex-direction: column; min-height: 96px; max-height: 150px; overflow: auto; width: 100%; }
 .da-list__empty { padding: 8px; }
 .da-item { align-items: center; background: transparent; border: 1px solid transparent; border-radius: 8px; color: inherit; cursor: pointer; display: flex; gap: 6px; margin: 2px 4px; padding: 4px 8px; text-align: left; }
 .da-item:hover { background: rgba(127,127,127,.1); }
@@ -109,11 +105,7 @@ export const CSS = `
 .da-tab__dirty { margin-left: 5px; opacity: .8; }
 .da-glyph { display: block; }
 @media (max-width: 620px) {
-  /* One column on a phone; the save button stays last, below the buttons. */
-  .da-columns { grid-template-columns: 1fr; }
-  .da-col--main { order: 1; }
-  .da-col--tools { flex-direction: row; flex-wrap: wrap; }
-  .da-col--tools:nth-child(3) { order: 2; }
+  .da-persona-toolbar__row { width: 100%; }
   .da-footer { position: static; }
 }
 /* Cards are content-sized. Only the persona form grows; giving every card
