@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SERVICE_CANDIDATES, hasService, probeServices } from '../lib/services.mjs';
+import { SERVICE_CANDIDATES, detailsOf, hasService, probeServices } from '../lib/services.mjs';
 
 test('a service visible through get() is reported as such', () => {
   const probe = probeServices({ get: (name) => (name === 'sessions' ? { get() {} } : undefined) });
@@ -37,4 +37,25 @@ test('the context keys are reported, and a missing root is an empty list', () =>
   assert.ok(probe.contextKeys.includes('slots'));
   assert.deepEqual(probe.rootKeys, []);
   assert.equal(SERVICE_CANDIDATES.includes('llm'), true);
+});
+
+test('detailsOf reports the methods and the current selection of the model service', () => {
+  const details = detailsOf({
+    currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
+    stream: async () => {}
+  });
+  assert.equal(details.present, true);
+  assert.equal(details.methods.stream, true);
+  assert.equal(details.methods.complete, false);
+  assert.equal(details.methods.currentSelection, true);
+  assert.deepEqual(details.selection, { provider: 'deepseek', model: 'deepseek-chat' });
+  assert.deepEqual(detailsOf(null), { present: false });
+  assert.equal(detailsOf({ currentSelection: () => { throw new Error('x'); } }).selection.error, 'x');
+});
+
+test('the probe includes the two services the summariser needs', () => {
+  const probe = probeServices({ get: (name) => (name === 'llm' ? { stream() {} } : undefined) });
+  assert.equal(probe.llm.present, true);
+  assert.equal(probe.llm.methods.stream, true);
+  assert.equal(probe.agentDefaultModel.present, false);
 });

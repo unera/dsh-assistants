@@ -298,6 +298,13 @@ export function createPlugin(config = {}, deps = {}) {
         }
         return null;
       };
+      const liveService = (name) => {
+        try {
+          return typeof ctx?.get === 'function' ? ctx.get(name) ?? null : null;
+        } catch {
+          return null;
+        }
+      };
       const hostLogger = loggerOf(ctx?.logger);
       if (hostLogger !== null) logRef.current = hostLogger;
 
@@ -342,10 +349,11 @@ export function createPlugin(config = {}, deps = {}) {
       if (summariser === null) {
         summariser = createSummariser({
           log,
-          // `llm` is provided by the host, like `dshIm`: only a context that declared
-          // it can see it.
-          resolveService: () => captured.llm,
-          resolveModel: () => captured.agentDefaultModel?.current?.() ?? null
+          // Read at call time, with the captured value first: `inject` may have fired
+          // before or after the service appeared, and `ctx.get` is what the probe on
+          // the live host proved works either way.
+          resolveService: () => captured.llm ?? liveService('llm'),
+          resolveModel: () => captured.agentDefaultModel ?? liveService('agentDefaultModel')
         });
       }
       if (permission === null) {

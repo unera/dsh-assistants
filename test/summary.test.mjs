@@ -7,6 +7,8 @@ import {
   clampSummary,
   buildFactsMarkdown,
   createSummariser,
+  llmMethod,
+  routeOf,
   summaryKeyFor,
   summaryMessages
 } from '../lib/summary.mjs';
@@ -99,4 +101,55 @@ test('an empty bucket leaves its section out of the markdown', () => {
   assert.equal(buildFactsMarkdown({ aboutUser: [{ text: 'факт' }] }), '## информация о пользователе\n- факт');
   assert.equal(buildFactsMarkdown({ forUser: [{ text: 'правило' }] }), '## прочие правила для ассистента\n- правило');
   assert.equal(buildFactsMarkdown({ forUser: [], aboutUser: [] }), '');
+});
+
+test('available() is true when the service has a callable method, false when it has none', () => {
+  assert.equal(createSummariser({ resolveService: () => ({ stream() {} }) }).available(), true);
+  assert.equal(createSummariser({ resolveService: () => ({ complete: async () => 'x' }) }).available(), true);
+  assert.equal(createSummariser({ resolveService: () => ({}) }).available(), false);
+  assert.equal(createSummariser({ resolveService: () => null }).available(), false);
+  assert.equal(llmMethod({ chat: async () => '' }), 'chat');
+  assert.equal(llmMethod({}), null);
+});
+
+test('the route comes from the default model selection, not the service object', () => {
+  const service = { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) };
+  assert.deepEqual(routeOf(service), { provider: 'deepseek', model: 'deepseek-chat' });
+  assert.equal(routeOf({}), null, 'the object itself is not a route');
+  assert.equal(routeOf(null), null);
+  assert.equal(routeOf({ currentSelection: () => null }), null);
+  assert.equal(routeOf({ currentSelection: () => ({ provider: 'only-provider' }) }), null, 'half a route is no route');
+  assert.equal(
+    routeOf({
+      currentSelection: () => {
+        throw new Error('boom');
+      }
+    }),
+    null
+  );
+});
+
+test('a summariser with a service but no model route says which one is missing', async () => {
+  const summariser = createSummariser({
+    resolveService: () => ({ async *stream() { yield { type: 'text-delta', text: 'x' }; } }),
+    resolveModel: () => ({})
+  });
+  assert.deepEqual(await summariser.summarise({ aboutUser: [{ text: 'a' }] }), { ok: false, error: 'model-unavailable' });
+});
+
+test('the call goes out with the resolved provider and model', async () => {
+  let seen = null;
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream(options) {
+        seen = options;
+        yield { type: 'text-delta', text: 'сводка' };
+      }
+    }),
+    resolveModel: () => ({ currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) })
+  });
+  const result = await summariser.summarise({ aboutUser: [{ text: 'факт' }] });
+  assert.equal(result.ok, true);
+  assert.equal(seen.provider, 'deepseek');
+  assert.equal(seen.model, 'deepseek-chat');
 });
