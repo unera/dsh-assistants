@@ -189,3 +189,10 @@ test('a stream failure is reported as llm-error, not swallowed', async () => {
   });
   assert.deepEqual(await summariser.summarise({ aboutUser: [{ text: 'x' }] }), { ok: false, error: 'llm-error' });
 });
+
+test('the model is told to prioritise, not to be truncated afterwards', () => {
+  const { system } = summaryMessages({ aboutUser: [{ text: 'x' }] });
+  assert.match(system, /4000/);
+  assert.match(system, /приоритет/i);
+  assert.equal(SUMMARY_LIMIT, 4000);
+});

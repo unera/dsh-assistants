@@ -37,8 +37,11 @@ test('empty sections disappear instead of leaving bare headings', () => {
 });
 
 test('nothing at all renders the empty string', () => {
-  const { text } = renderPrompt({});
+  // The guidance block is part of every real prompt; without it (and without any
+  // persona) there is nothing to render at all.
+  const { text } = renderPrompt({ includeMemoryRules: false });
   assert.equal(text, '');
+  assert.match(renderPrompt({}).text, /как вести память/, 'and the guidance alone is still a prompt');
 });
 
 test('over the limit, the tail is dropped and the loss is reported', () => {
@@ -129,7 +132,7 @@ test('an empty name prints no line at all', () => {
   assert.doesNotMatch(assistant.text, /Твоё имя/);
   assert.match(assistant.text, /Ты помощник\./);
 
-  const user = renderPrompt({ user: { name: '', prompt: '' } });
+  const user = renderPrompt({ user: { name: '', prompt: '' }, includeMemoryRules: false });
   assert.equal(user.text, '', 'nothing left to render');
 });
 
@@ -186,4 +189,16 @@ test('an empty bucket renders no memory section at all', () => {
     aboutUser: []
   });
   assert.doesNotMatch(rendered.text, /накоплена следующая инфа/);
+});
+
+
+test('the prompt carries a short guidance block about writing memory', () => {
+  const rendered = renderPrompt({ assistant: { name: 'Кеша' } });
+  assert.match(rendered.text, /# как вести память/);
+  assert.match(rendered.text, /about-user/);
+  assert.match(rendered.text, /for-this-user/);
+  const lines = rendered.text.split('\n').filter((line) => line.startsWith('- '));
+  assert.equal(lines.length, 0, 'the guidance is prose, not a bullet pile');
+  const off = renderPrompt({ assistant: { name: 'Кеша' }, includeMemoryRules: false });
+  assert.doesNotMatch(off.text, /как вести память/);
 });

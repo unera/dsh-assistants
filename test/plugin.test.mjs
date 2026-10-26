@@ -468,3 +468,58 @@ test('without dshIm the list stays unavailable and warns once', async () => {
   assert.equal(warnings.length, 1, 'one warning, not one per request');
   dispose();
 });
+
+test('a memory write marks the summary stale and schedules one recompute per burst', async () => {
+  const jobs = [];
+  const queue = {
+    schedule(key, run) {
+      jobs.push({ key, run });
+    },
+    flush: async () => {}
+  };
+  const { home, store } = storeWith(stateWith(), { log: memoryLog() });
+  const identity = createIdentityResolver({ home, log: memoryLog(), dshIm: fakeIm({}) });
+  const plugin = createPlugin(
+    { home },
+    {
+      store,
+      identity,
+      summaryQueue: queue,
+      summariser: { available: () => true, summarise: async () => ({ ok: true, text: 'сводка' }) }
+    }
+  );
+  store.setSummary('rau:a-kesha:u-unera', 'старое', 0);
+  const tool = plugin.memoryToolDefinition();
+  const exec = { agent: { id: 's1', session: { id: 's1' } } };
+
+  await tool.execute({ text: 'факт про человека' }, exec);
+  await tool.execute({ text: 'ещё факт' }, exec);
+
+  assert.equal(jobs.length, 2, 'the queue is asked each time');
+  assert.equal(jobs.every((job) => job.key === 'rau:a-kesha:u-unera'), true);
+  assert.equal(store.summaryOf('rau:a-kesha:u-unera').stale, true, 'stale is set on write');
+  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 2, 'raw rows are never dropped');
+
+  await jobs[1].run();
+  assert.equal(store.summaryOf('rau:a-kesha:u-unera').text, 'сводка');
+  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 2, 'the recompute does not touch the rows');
+});
+
+test('a failed recompute keeps the stale flag and does not break the write', async () => {
+  const jobs = [];
+  const { home, store } = storeWith(stateWith(), { log: memoryLog() });
+  const plugin = createPlugin(
+    { home },
+    {
+      store,
+      summaryQueue: { schedule: (key, run) => jobs.push({ key, run }), flush: async () => {} },
+      summariser: { available: () => true, summarise: async () => ({ ok: false, error: 'llm-error' }) }
+    }
+  );
+  store.setSummary('rau:a-kesha:u-unera', 'старое', 0);
+  const tool = plugin.memoryToolDefinition();
+  const answer = await tool.execute({ text: 'факт' }, { agent: { id: 's1', session: { id: 's1' } } });
+  assert.equal(answer.ok, true, 'the row is saved even if the summary cannot be rebuilt');
+  await jobs[0].run();
+  assert.equal(store.summaryOf('rau:a-kesha:u-unera').stale, true, 'still stale, retry later');
+});

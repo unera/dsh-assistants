@@ -24,6 +24,7 @@ import { createRoutes } from './lib/routes.mjs';
 import { createBotDirectory } from './lib/bots.mjs';
 import { createSummariser } from './lib/summary.mjs';
 import { probeServices } from './lib/services.mjs';
+import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 
@@ -58,6 +59,7 @@ export function normalizeConfig(raw = {}, env = process.env) {
   return {
     home,
     promptLimit: asPositiveInt(value.promptLimit, DEFAULT_LIMIT),
+    summaryDebounceMs: asPositiveInt(value.summaryDebounceMs, 8000),
     // The wording of the name lines in the prompt: ru, en or zh.
     promptLanguage: typeof value.promptLanguage === 'string' && value.promptLanguage !== '' ? value.promptLanguage : 'ru',
     storeFile: typeof value.storeFile === 'string' && value.storeFile !== ''
@@ -147,10 +149,26 @@ export function createPlugin(config = {}, deps = {}) {
   const resolver = createResolver({ store, identity: identityProxy, log });
   const clientReports = { last: null };
   let bots = deps.bots ?? null;
-  let summariser = deps.summariser ?? null;
-  // Kept for `/__as/diag`: the honest answer to "can this plugin see the model?" is a
-  // probe of the live context, not a guess about service names.
+  // The live host context, filled in by `mount`. Everything that resolves a host
+  // service reads it through here, so a value captured too early cannot go stale.
   const hostCtx = { current: null };
+  // Created here, not in `mount`: the routes are built before `mount` runs, and a
+  // summariser that appears later is a summariser the route never sees. The service
+  // lookups inside it go through `hostCtx`, which `mount` fills in.
+  const liveServiceOf = (name) => {
+    try {
+      const ctx = hostCtx.current;
+      return ctx !== null && typeof ctx.get === 'function' ? ctx.get(name) ?? null : null;
+    } catch {
+      return null;
+    }
+  };
+  const summaryQueue = deps.summaryQueue ?? createSummaryQueue({ delayMs: settings.summaryDebounceMs });
+  const summariser = deps.summariser ?? createSummariser({
+    log,
+    resolveService: () => liveServiceOf('llm'),
+    resolveModel: () => liveServiceOf('agentDefaultModel')
+  });
   const routes = createRoutes({
     store,
     resolver,
@@ -159,11 +177,42 @@ export function createPlugin(config = {}, deps = {}) {
     clientReports,
     // Functions, not values: both are created later, inside `mount`.
     bots: () => bots,
-    get summariser() {
-      return summariser;
-    },
+    summariser,
     services: () => (hostCtx.current === null ? null : probeServices(hostCtx.current))
   });
+
+  /** Summary key of one bucket, or null when the pair is incomplete. */
+  function summaryKeyOf(kind, assistantId, userId) {
+    if (typeof assistantId !== 'string' || typeof userId !== 'string') return null;
+    return kind === 'ua' ? `rua:${userId}:${assistantId}` : `rau:${assistantId}:${userId}`;
+  }
+
+  /**
+   * Mark one bucket's summary stale and rebuild it soon.
+   *
+   * A failure leaves the flag on: the card's refresh button and the next memory write
+   * both try again, so nothing is lost when the model is unavailable.
+   */
+  function scheduleSummary(kind, assistantId, userId) {
+    const key = summaryKeyOf(kind, assistantId, userId);
+    if (key === null) return;
+    store.markSummaryStale(key);
+    summaryQueue.schedule(key, async () => {
+      const active = summariser;
+      if (typeof active?.summarise !== 'function') return;
+      const aboutRows = store.memoryOf(memory.aboutUserKey(assistantId, userId));
+      const forRows = store.memoryOf(memory.forUserKey(assistantId, userId));
+      if (aboutRows.length === 0 && forRows.length === 0) return;
+      const answer = await active.summarise({ forUser: forRows, aboutUser: aboutRows });
+      if (answer.ok !== true) {
+        log?.warn?.(`[dsh-assistants] summary for ${key} stays stale: ${answer.error ?? 'llm-error'}`);
+        return;
+      }
+      const count = kind === 'ua' ? forRows.length : aboutRows.length;
+      store.setSummary(key, answer.text, count);
+      log?.info?.(`[dsh-assistants] summary for ${key} rebuilt from ${count} rows`);
+    });
+  }
 
   /** Parent pair of a subagent session, or null. */
   function parentResolvedOf(agent) {
@@ -257,6 +306,10 @@ export function createPlugin(config = {}, deps = {}) {
         const added = store.addMemory(key, args?.text);
         if (added.ok !== true) return { ok: false, error: added.error ?? 'not saved' };
         resolver.invalidate(sessionId);
+        // The summary is derived, never authoritative: the rows stay exactly as they
+        // are, the summary is marked stale and rebuilt in the background, once per
+        // burst rather than once per row.
+        scheduleSummary(kind, resolved.assistant.id, resolved.user.id);
         return { ok: true, key, id: added.id };
       }
     };
@@ -273,6 +326,9 @@ export function createPlugin(config = {}, deps = {}) {
     get permission() {
       return permissionProxy;
     },
+    summariser,
+    summaryQueue,
+    scheduleSummary,
     routes,
     promptFor,
     applyPermission,
@@ -344,18 +400,6 @@ export function createPlugin(config = {}, deps = {}) {
           log,
           home: settings.home,
           resolveService: () => captured.dshIm
-        });
-      }
-      if (summariser === null) {
-        summariser = createSummariser({
-          log,
-          // Read at call time, with the captured value first: `inject` may have fired
-          // before or after the service appeared, and `ctx.get` is what the probe on
-          // the live host proved works either way.
-          // Read at call time first, exactly like dsh-agent-profiles does it: the
-          // captured value is only a fallback for a context where get() is unavailable.
-          resolveService: () => liveService('llm') ?? captured.llm,
-          resolveModel: () => liveService('agentDefaultModel') ?? captured.agentDefaultModel
         });
       }
       if (permission === null) {

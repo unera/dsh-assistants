@@ -357,3 +357,18 @@ test('diag reports what the plugin can see, and whether summaries can run', asyn
   assert.equal(services.candidates.find((row) => row.name === 'sessions').kind, 'object');
   assert.deepEqual(services.contextKeys, ['get', 'inject', 'logger']);
 });
+
+test('a failing summary names what it saw: service, method, route', async () => {
+  const { routes } = harness(); // no summariser at all
+  const answer = await call(routes.handler, 'POST', '/__as/summary', {
+    assistant: 'a-kesha',
+    user: 'u-unera',
+    kind: 'au'
+  });
+  assert.equal(answer.status, 503);
+  assert.equal(answer.json.error, 'llm-unavailable');
+  assert.equal(answer.json.detail.created, false, 'the route can tell "no summariser" from "no model"');
+
+  const diag = await call(routes.handler, 'GET', '/__as/diag');
+  assert.equal(diag.json.summariser.created, false);
+});
