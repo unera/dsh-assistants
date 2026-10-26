@@ -11,8 +11,7 @@ import { createElement as h, useMemo, useRef, useState } from 'react';
 import {
   CONDITION_FIELDS,
   PERMISSIONS,
-  TELEGRAM,
-  TRANSPORTS,
+
   buildSavePayload,
   duplicatePersona,
   exportPayload,
@@ -23,6 +22,7 @@ import {
   removeItem,
   restoreFromTemplate,
   showsMessageLink,
+  transportOptions,
   validateRuleDraft,
   visibleConditions
 } from './format.js';
@@ -30,7 +30,8 @@ import { save } from './api.js';
 import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { pickState, usePluginState } from './hooks.js';
 
-const field = (label, control) => h('label', { className: 'da-field' }, h('span', null, label), control);
+const field = (label, control, extra = '') =>
+  h('label', { className: `da-field${extra === '' ? '' : ` ${extra}`}` }, h('span', null, label), control);
 const input = (props) => h('input', { className: 'da-input', ...props });
 const area = (props) => h('textarea', { className: 'da-area', rows: 4, ...props });
 const iconButton = (glyph, title, onClick, extra = {}) =>
@@ -262,9 +263,11 @@ function PersonaScreen(props) {
               ? null
               : field(t('persona.icon'), input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) }))
           ),
+          // Outside the grid so it grows to the bottom of the card.
           field(
             t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),
-            area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) })
+            area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) }),
+            'da-field--grow'
           ),
           current.permission !== undefined
             ? field(
@@ -333,8 +336,10 @@ function RuleRow({ t, rule, personas, index, count, onChange, onMove, onRemove }
             value: draft.transport ?? '',
             onChange: (event) => commit({ ...draft, transport: event.target.value })
           },
-          h('option', { value: '' }, t('common.none')),
-          ...TRANSPORTS.map((value) => h('option', { key: value, value }, t('transport.telegram')))
+          // One option per real transport, each with its own label. The old code
+          // labelled every entry "Telegram", which is where three identical rows came
+          // from — the values were right, the captions were not.
+          ...transportOptions().map((row) => h('option', { key: row.value || '__none', value: row.value }, t(row.labelKey)))
         )
       ),
       ...visibleConditions(draft.transport).map((key) => conditionField(key)),
@@ -392,7 +397,7 @@ function conditionLabel(key) {
 }
 
 function ruleToDraft(rule) {
-  const draft = { assign: rule?.assign ?? '', transport: rule?.transport ?? (rule ? TELEGRAM : '') };
+  const draft = { assign: rule?.assign ?? '', transport: rule?.transport ?? (rule ? 'im:telegram' : '') };
   // `regexp` has no field in the form but must survive a round trip through it.
   for (const key of [...CONDITION_FIELDS, 'regexp']) {
     const value = rule?.[key];

@@ -30,7 +30,11 @@ test('no entry is empty and every entry is a string', () => {
 test('russian is actually translated where english is, not copied', () => {
   const latin = (value) => /^[\x00-\x7F]+$/.test(value);
   const copied = Object.keys(DICTIONARIES.en).filter(
-    (key) => latin(DICTIONARIES.en[key]) && DICTIONARIES.en[key] === DICTIONARIES.ru[key]
+    (key) =>
+      // Channel names are proper nouns: Telegram stays Telegram in every language.
+      !key.startsWith('transport.') &&
+      latin(DICTIONARIES.en[key]) &&
+      DICTIONARIES.en[key] === DICTIONARIES.ru[key]
   );
   // A handful of ids and symbols are legitimately the same in both languages.
   assert.ok(copied.length <= 3, `too many identical en/ru entries: ${copied.join(', ')}`);

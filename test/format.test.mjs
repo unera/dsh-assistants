@@ -14,7 +14,10 @@ import {
   personaLabel,
   removeItem,
   restoreFromTemplate,
+  CHANNELS,
+  channelOf,
   showsMessageLink,
+  transportOptions,
   validateRuleDraft,
   visibleConditions
 } from '../src/client/format.js';
@@ -209,7 +212,7 @@ test('facts and notes are gone from the payload and the form', () => {
 });
 
 test('the three transports the host can identify are offered', () => {
-  assert.deepEqual([...TRANSPORTS], ['im:telegram', 'web', 'cron']);
+  assert.deepEqual([...TRANSPORTS], ['web', 'cron', 'im:telegram']);
   for (const value of TRANSPORTS) {
     const result = validateRuleDraft({ assign: 'u-1', transport: value });
     assert.equal(result.ok, true, `${value} must validate`);
@@ -232,4 +235,44 @@ test('a rule keeps only the conditions its transport can answer', () => {
   // before the transport changed. The host drops conditions a web session has not.
   const result = validateRuleDraft({ assign: 'u-1', transport: 'web' });
   assert.deepEqual(result.rule, { assign: 'u-1', transport: 'web' });
+});
+
+test('every transport option is unique and has its own label', () => {
+  const options = transportOptions();
+  const values = options.map((row) => row.value);
+  assert.deepEqual(new Set(values).size, values.length, 'no duplicate values');
+  const labels = options.map((row) => row.labelKey);
+  assert.equal(new Set(labels).size, labels.length, 'no duplicate labels either');
+  assert.deepEqual(values, ['', 'web', 'cron', 'im:telegram']);
+  assert.deepEqual(labels, ['common.none', 'transport.web', 'transport.cron', 'transport.telegram']);
+});
+
+test('the channel table knows every channel dsh-im ships, and only enables the live ones', () => {
+  assert.equal(CHANNELS.length, 13);
+  const enabled = CHANNELS.filter((channel) => channel.host).map((channel) => channel.value);
+  assert.deepEqual(enabled, ['im:telegram']);
+  const values = CHANNELS.map((channel) => channel.value);
+  assert.equal(new Set(values).size, values.length, 'channel values are unique');
+  for (const channel of CHANNELS) {
+    assert.match(channel.value, /^im:[a-z-]+$/);
+    assert.ok(channel.labelKey.startsWith('transport.'), `${channel.value} has a label key`);
+    assert.ok(Array.isArray(channel.fields), `${channel.value} declares its binding fields`);
+  }
+});
+
+test('a channel quirk decides whether the message link is offered', () => {
+  assert.equal(channelOf('im:telegram').nuance, 'messageLink');
+  assert.equal(channelOf('im:telegram').link, true);
+  assert.equal(channelOf('im:discord').link, false);
+  assert.equal(channelOf('im:matrix').link, false);
+  assert.equal(channelOf('web'), null);
+  assert.equal(channelOf(undefined), null);
+});
+
+test('binding fields come from the channel description', () => {
+  assert.deepEqual(visibleConditions('im:matrix'), ['bot_id', 'chat_id', 'sender_id']);
+  assert.deepEqual(visibleConditions('im:email'), ['sender_id']);
+  assert.deepEqual(visibleConditions('im:telegram'), ['bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id']);
+  assert.deepEqual(visibleConditions('web'), []);
+  assert.deepEqual(visibleConditions('cron'), []);
 });

@@ -10,38 +10,189 @@
  * should read. */
 export const CONDITION_FIELDS = Object.freeze(['transport', 'bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id']);
 
-/** Transports the host can actually identify a session by (`describeConversation`,
- * the schedule store, the web shell). Slack, Discord, Matrix and the rest are not
- * here because nothing in the host reports them yet — the engine may learn them
- * later, the form should not offer a guess. */
-export const TRANSPORTS = Object.freeze(['im:telegram', 'web', 'cron']);
-
-/** The one transport whose sessions carry a message link worth pasting. */
-export const TELEGRAM = 'im:telegram';
-
-/** Whether the message-link box belongs on screen for this transport. */
-export function showsMessageLink(transport) {
-  return transport === TELEGRAM;
-}
-
-/**
- * Which binding conditions make sense for a transport.
- *
- * A web session has no bot, group, chat or sender; a cron task has none either. Only
- * an IM session knows all of them, so showing those fields for `web` would invite
- * people to write conditions that can never match.
- */
-export function visibleConditions(transport) {
-  if (transport === TELEGRAM) return ['bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id'];
-  return [];
-}
-
 /** Access modes, in the order the form offers them. */
 export const PERMISSIONS = Object.freeze(['danger-full-access', 'workspace-write', 'read-only']);
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * Every IM channel `@xmanrui/dsh-im` implements, with what a rule can bind on and
+ * what the channel's own quirks are.
+ *
+ * `host: true` means the host can actually produce this transport today — a channel
+ * package is installed and `describeConversation` names it. Entries with `host: false`
+ * are known to dsh-im but are not offered in the form: a rule for them could never
+ * match, and a picker full of dead options is worse than a short one. Flip the flag
+ * when the channel is installed; nothing else has to change.
+ *
+ * `link: true` means "a message link can be parsed into chat_id/thread_id". That is a
+ * channel quirk, not a generic ability: Telegram has it, the others have their own
+ * ways of naming a conversation and no link format we parse.
+ */
+export const CHANNELS = Object.freeze([
+  {
+    value: 'im:telegram',
+    labelKey: 'transport.telegram',
+    fields: ['bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id'],
+    link: true,
+    host: true,
+    nuance: 'messageLink'
+  },
+  {
+    value: 'im:discord',
+    labelKey: 'transport.discord',
+    fields: ['bot_id', 'group_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'guildChannel'
+  },
+  {
+    value: 'im:slack',
+    labelKey: 'transport.slack',
+    fields: ['bot_id', 'group_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'workspaceChannel'
+  },
+  {
+    value: 'im:matrix',
+    labelKey: 'transport.matrix',
+    fields: ['bot_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'roomId'
+  },
+  {
+    value: 'im:whatsapp',
+    labelKey: 'transport.whatsapp',
+    fields: ['bot_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'jid'
+  },
+  {
+    value: 'im:email',
+    labelKey: 'transport.email',
+    fields: ['sender_id'],
+    link: false,
+    host: false,
+    nuance: 'addressOnly'
+  },
+  {
+    value: 'im:imessage',
+    labelKey: 'transport.imessage',
+    fields: ['sender_id'],
+    link: false,
+    host: false,
+    nuance: 'addressOnly'
+  },
+  {
+    value: 'im:feishu',
+    labelKey: 'transport.feishu',
+    fields: ['bot_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'chatId'
+  },
+  {
+    value: 'im:dingtalk',
+    labelKey: 'transport.dingtalk',
+    fields: ['bot_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'chatId'
+  },
+  {
+    value: 'im:wecom',
+    labelKey: 'transport.wecom',
+    fields: ['bot_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'chatId'
+  },
+  {
+    value: 'im:wecom-app',
+    labelKey: 'transport.wecomApp',
+    fields: ['bot_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'chatId'
+  },
+  {
+    value: 'im:qq',
+    labelKey: 'transport.qq',
+    fields: ['bot_id', 'group_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'groupChannel'
+  },
+  {
+    value: 'im:weixin',
+    labelKey: 'transport.weixin',
+    fields: ['bot_id', 'chat_id', 'sender_id'],
+    link: false,
+    host: false,
+    nuance: 'chatId'
+  }
+]);
+
+/** The non-IM transports the host can name on its own. */
+export const HOST_TRANSPORTS = Object.freeze(['web', 'cron']);
+
+/** Only Telegram for now: the rest are declared above but not offered. */
+export const TRANSPORTS = Object.freeze([
+  ...HOST_TRANSPORTS,
+  ...CHANNELS.filter((channel) => channel.host).map((channel) => channel.value)
+]);
+
+/** The one transport whose sessions carry a message link worth pasting. */
+export const TELEGRAM = 'im:telegram';
+
+/** Look a channel up by its transport value. */
+export function channelOf(value) {
+  return CHANNELS.find((channel) => channel.value === value) ?? null;
+}
+
+/**
+ * Whether the message-link box belongs on screen for this transport: only when the
+ * channel declared that it can parse one.
+ */
+export function showsMessageLink(transport) {
+  return channelOf(transport)?.link === true;
+}
+
+/**
+ * Which binding conditions make sense for a transport.
+ *
+ * A web session has no bot, group, chat or sender; a cron task has none either. Only
+ * an IM session knows them, and each channel knows its own subset.
+ */
+export function visibleConditions(transport) {
+  return channelOf(transport)?.fields ?? [];
+}
+
+/**
+ * The options of the transport select, in display order: no transport, the host's
+ * own transports, then the IM channels that are available today. Values are unique —
+ * a select with three identical "Telegram" entries came from labelling every option
+ * with the same string.
+ */
+export function transportOptions() {
+  const rows = [{ value: '', labelKey: 'common.none' }];
+  for (const value of HOST_TRANSPORTS) rows.push({ value, labelKey: `transport.${value}` });
+  for (const channel of CHANNELS) {
+    if (!channel.host) continue;
+    rows.push({ value: channel.value, labelKey: channel.labelKey });
+  }
+  const seen = new Set();
+  return rows.filter((row) => {
+    if (seen.has(row.value)) return false;
+    seen.add(row.value);
+    return true;
+  });
+}
 
 /**
  * Validate one rule as the form holds it.

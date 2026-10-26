@@ -6,7 +6,7 @@ export const CSS = `
 .da-composer__label { display: flex; align-items: center; gap: 4px; opacity: .85; }
 .da-composer__select { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 6px; color: inherit; font: inherit; padding: 2px 4px; }
 .da-composer__error { color: #e05252; }
-.da-page { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: auto; }
+.da-page { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; height: 100%; min-height: 0; overflow: hidden; }
 .da-page--error { color: #e05252; }
 .da-title { font-size: 18px; margin: 0; }
 /* Real tabs, the same shape dsh-agent-profiles uses: a bottom rule with the active
@@ -19,8 +19,8 @@ export const CSS = `
 .da-tab { flex: 0 0 auto; white-space: nowrap; padding: 4px 11px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .da-tab:hover { color: inherit; background: rgba(127,127,127,.08); }
 .da-tab-on { border-color: rgba(127,127,127,.35); background: rgba(127,127,127,.12); font-weight: 600; }
-.da-panel { display: flex; flex-direction: column; gap: 10px; }
-.da-section { display: flex; flex-direction: column; gap: 10px; }
+.da-panel { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+.da-section { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; }
 /* Three columns: verbs on the left, the list in the middle, order and files on
    the right. The middle column is the one that stretches; the side columns only
    ever hold icon buttons and stay as tall as the list. */
@@ -55,14 +55,16 @@ export const CSS = `
   .da-col--tools:nth-child(3) { order: 2; }
   .da-col--save { order: 3; align-items: flex-start; }
 }
-.da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; }
 .da-card > .da-form__actions { margin-top: auto; }
 .da-card__head { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .da-card__head code { opacity: .6; font-size: 11px; }
 .da-card__actions { display: flex; gap: 4px; }
 .da-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .da-input, .da-area { background: rgba(127,127,127,.08); border: 1px solid rgba(127,127,127,.3); border-radius: 8px; color: inherit; font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
-.da-area { resize: vertical; }
+/* The text field takes whatever height is left in the card and scrolls inside,
+   so the form reaches the bottom of the window without the page scrolling. */
+.da-area { box-sizing: border-box; flex: 1 1 auto; min-height: 110px; resize: none; overflow: auto; }
 .da-button { border: 1px solid rgba(127,127,127,.4); border-radius: 8px; background: rgba(127,127,127,.12); color: inherit; cursor: pointer; padding: 6px 12px; }
 .da-button--ghost { border-color: transparent; background: transparent; padding: 2px 6px; }
 .da-button:disabled { cursor: default; opacity: .4; }
@@ -77,6 +79,10 @@ export const CSS = `
 .da-error { color: #e05252; font-size: 12px; }
 .da-hint { font-size: 12px; opacity: .7; margin: 0; }
 .da-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+/* Fields that grow sit outside the grid: a grid row is content-sized and would
+   pin the textarea to its minimum. */
+.da-field--grow { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.da-field--grow .da-area { flex: 1 1 auto; }
 .da-link { align-items: end; display: flex; gap: 8px; }
 .da-table { border-collapse: collapse; font-size: 12px; width: 100%; }
 .da-table th, .da-table td { border-bottom: 1px solid rgba(127,127,127,.25); padding: 6px 8px; text-align: left; }
