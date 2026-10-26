@@ -96,11 +96,11 @@ test('the built bundle mounts everything when the slots are all there', () => {
   assert.ok(ids.includes('conversation.chat.node:turn-process'), 'assistant header');
   assert.ok(ids.includes('conversation.chat.node:user'), 'user header');
   assert.ok(
-    ctx.registered.some((entry) => entry.name === 'sidebar.panellist' && entry.id === 'dsh-assistants'),
+    ctx.registered.some((entry) => entry.name === 'sidebar.panellist' && entry.id === 'dsh-assistants-panel'),
     'sidebar row'
   );
   assert.ok(
-    ctx.registered.some((entry) => entry.name === 'main' && entry.key === 'dsh-assistants'),
+    ctx.registered.some((entry) => entry.name === 'main' && entry.key === 'dsh-assistants-panel'),
     'main panel for the sidebar row'
   );
   assert.deepEqual(ctx.warnings, [], 'no warnings when nothing is missing');

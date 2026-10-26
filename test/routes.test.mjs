@@ -11,8 +11,9 @@ function harness({ imTable = {}, state = stateWith() } = {}) {
   const { home, store, log } = storeWith(state);
   const identity = createIdentityResolver({ home, log, dshIm: fakeIm(imTable) });
   const resolver = createResolver({ store, identity, log });
-  const routes = createRoutes({ store, resolver, memory, log });
-  return { home, store, resolver, identity, routes, log };
+  const clientReports = { last: null };
+  const routes = createRoutes({ store, resolver, memory, log, clientReports });
+  return { home, store, resolver, identity, routes, log, clientReports };
 }
 
 /** Minimal IncomingMessage/ServerResponse pair for the handler. */
@@ -131,4 +132,22 @@ test('an unknown route is a 404 with a readable message', async () => {
   const answer = await call(routes.handler, 'GET', '/__as/nope');
   assert.equal(answer.status, 404);
   assert.match(answer.json.error, /no route/);
+});
+
+test('POST /__as/client-report is logged and shows up in diag', async () => {
+  const { routes, log } = harness();
+  const report = {
+    ok: false,
+    mounted: ['settings.section'],
+    failed: [{ slot: 'sidebar.panellist', message: 'not mounted on this host' }]
+  };
+  const answer = await call(routes.handler, 'POST', '/__as/client-report', report);
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.ok, true);
+
+  const diag = await call(routes.handler, 'GET', '/__as/diag');
+  assert.equal(diag.json.client.ok, false);
+  assert.deepEqual(diag.json.client.mounted, ['settings.section']);
+  assert.equal(diag.json.client.failed[0].slot, 'sidebar.panellist');
+  assert.equal(typeof diag.json.client.at, 'number');
 });

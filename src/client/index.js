@@ -25,7 +25,7 @@ export { validateRuleDraft, buildSavePayload, parseChatLink, moveItem, removeIte
 export { DICTIONARIES, NS };
 
 const SETTINGS_ID = 'dsh-assistants';
-const SIDEBAR_ID = 'dsh-assistants';
+const SIDEBAR_ID = 'dsh-assistants-panel';
 const PICKERS_ID = 'dsh-assistants-pickers';
 
 // Mounting is isolated on purpose: see `mounting.js` for why and for the probe over

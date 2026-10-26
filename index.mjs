@@ -94,7 +94,17 @@ const depthOf = (agent) => {
  */
 export function createPlugin(config = {}, deps = {}) {
   const settings = normalizeConfig(config, deps.env ?? process.env);
-  const log = deps.log ?? null;
+  // The host logger only exists after `mount`, and production passed no logger at
+  // all: every `log?.info` was a no-op, which is why the journal stayed empty while
+  // the plugin was clearly running. This proxy forwards to the host logger once it
+  // is known, and stays quiet before that.
+  const logRef = { current: deps.log ?? null };
+  const log = {
+    info: (message) => logRef.current?.info?.(message),
+    warn: (message) => logRef.current?.warn?.(message),
+    debug: (message) => logRef.current?.debug?.(message),
+    error: (message) => logRef.current?.error?.(message)
+  };
   const store = deps.store ?? createStore({
     file: settings.storeFile,
     defaultsFile: fileURLToPath(PACKAGE_DEFAULTS),
@@ -129,7 +139,8 @@ export function createPlugin(config = {}, deps = {}) {
   };
 
   const resolver = createResolver({ store, identity: identityProxy, log });
-  const routes = createRoutes({ store, resolver, memory, log });
+  const clientReports = { last: null };
+  const routes = createRoutes({ store, resolver, memory, log, clientReports });
 
   /** Parent pair of a subagent session, or null. */
   function parentResolvedOf(agent) {
@@ -246,6 +257,7 @@ export function createPlugin(config = {}, deps = {}) {
     /** Wire everything into the host. */
     mount(ctx) {
       const disposals = [];
+      if (typeof ctx?.logger === 'object' && ctx.logger !== null) logRef.current = ctx.logger;
 
       // Bind the two lazily-resolved services to this host's context now that one
       // exists. Both are optional: a host without them keeps working on defaults.
