@@ -9,9 +9,13 @@ export const CSS = `
 .da-page { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: auto; }
 .da-page--error { color: #e05252; }
 .da-title { font-size: 18px; margin: 0; }
-.da-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.da-tab { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 999px; color: inherit; cursor: pointer; padding: 4px 12px; }
-.da-tab--active { background: rgba(127,127,127,.18); }
+/* Real tabs, the same shape dsh-agent-profiles uses: a bottom rule with the active
+   tab sitting on it, rounded at the top only. */
+.da-tabs { display: flex; gap: 3px; flex-wrap: wrap; border-bottom: 1px solid rgba(127,127,127,.35); }
+.da-tab { padding: 4px 11px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.da-tab:hover { color: inherit; background: rgba(127,127,127,.08); }
+.da-tab-on { border-color: rgba(127,127,127,.35); background: rgba(127,127,127,.12); font-weight: 600; }
+.da-panel { display: flex; flex-direction: column; gap: 10px; }
 .da-section { display: flex; flex-direction: column; gap: 10px; }
 /* Three columns: verbs on the left, the list in the middle, order and files on
    the right. The middle column is the one that stretches; the side columns only

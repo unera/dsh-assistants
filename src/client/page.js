@@ -23,7 +23,8 @@ import {
   removeItem,
   restoreFromTemplate,
   showsMessageLink,
-  validateRuleDraft
+  validateRuleDraft,
+  visibleConditions
 } from './format.js';
 import { save } from './api.js';
 import { pickState, usePluginState } from './hooks.js';
@@ -94,22 +95,27 @@ function readAsText(file) {
   });
 }
 
-function Tabs({ tabs, active, onPick }) {
+function Tabs({ tabs, active, onPick, label }) {
   return h(
     'div',
-    { className: 'da-tabs' },
-    ...tabs.map((tab) =>
-      h(
+    { className: 'da-tabs', role: 'tablist', 'aria-label': label },
+    ...tabs.map((tab) => {
+      const on = tab.id === active;
+      return h(
         'button',
         {
           key: tab.id,
           type: 'button',
-          className: `da-tab${tab.id === active ? ' da-tab--active' : ''}`,
+          role: 'tab',
+          id: `da-tab-${tab.id}`,
+          'aria-selected': on ? 'true' : 'false',
+          'aria-controls': on ? `da-panel-${tab.id}` : undefined,
+          className: on ? 'da-tab da-tab-on' : 'da-tab',
           onClick: () => onPick(tab.id)
         },
         tab.label
-      )
-    )
+      );
+    })
   );
 }
 
@@ -145,7 +151,6 @@ function PersonaScreen(props) {
       prompt: base.prompt ?? ''
     };
     if (base.icon !== undefined) next.icon = base.icon;
-    if (base.facts !== undefined) next.facts = base.facts;
     if (base.permission !== undefined) next.permission = base.permission;
     onChange([...list, next]);
     setSelected(list.length);
@@ -170,14 +175,6 @@ function PersonaScreen(props) {
       typeof globalThis.confirm === 'function' ? globalThis.confirm(t('common.confirmRestore')) : true;
     if (!confirmed) return;
     onChange(list.map((entry, at) => (at === selected ? restoreFromTemplate(entry, template) : entry)));
-  };
-
-  const move = (delta) => {
-    if (current === null) return;
-    const to = selected + delta;
-    if (to < 0 || to >= list.length) return;
-    onChange(moveItem(list, selected, to));
-    setSelected(to);
   };
 
   return h(
@@ -225,10 +222,6 @@ function PersonaScreen(props) {
       h(
         'div',
         { className: 'da-col da-col--tools' },
-        iconButton('↑', t('common.up'), () => move(-1), { disabled: current === null || selected === 0 }),
-        iconButton('↓', t('common.down'), () => move(1), {
-          disabled: current === null || selected === list.length - 1
-        }),
         iconButton(h(PageArrow, { direction: 'in' }), t('common.import'), () => fileInput.current?.click()),
         iconButton(h(PageArrow, { direction: 'out' }), t('common.export'), onExport),
         h('input', {
@@ -267,9 +260,6 @@ function PersonaScreen(props) {
             t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),
             area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) })
           ),
-          current.facts !== undefined
-            ? field(t('persona.facts'), area({ value: current.facts ?? '', onChange: (e) => patch({ facts: e.target.value }) }))
-            : null,
           current.permission !== undefined
             ? field(
                 t('persona.permission'),
@@ -341,12 +331,7 @@ function RuleRow({ t, rule, personas, index, count, onChange, onMove, onRemove }
           ...TRANSPORTS.map((value) => h('option', { key: value, value }, t('transport.telegram')))
         )
       ),
-      conditionField('bot_id'),
-      conditionField('group_id'),
-      conditionField('chat_id'),
-      // The topic comes from a message link, so its field only exists where a link does.
-      showsMessageLink(draft.transport) ? conditionField('thread_id') : null,
-      conditionField('sender_id'),
+      ...visibleConditions(draft.transport).map((key) => conditionField(key)),
       field(
         t('rule.assign'),
         h(
@@ -537,7 +522,7 @@ export function AssistantsPage(props) {
     'div',
     { className: 'da-page' },
     h('h1', { className: 'da-title' }, translate('nav.title')),
-    h(Tabs, { tabs, active: tab, onPick: setTab }),
-    body
+    h(Tabs, { tabs, active: tab, onPick: setTab, label: translate('nav.title') }),
+    h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body)
   );
 }

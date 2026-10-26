@@ -10,8 +10,11 @@
  * should read. */
 export const CONDITION_FIELDS = Object.freeze(['transport', 'bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id']);
 
-/** Only Telegram for now: the other transports stay in the engine, not in the UI. */
-export const TRANSPORTS = Object.freeze(['im:telegram']);
+/** Transports the host can actually identify a session by (`describeConversation`,
+ * the schedule store, the web shell). Slack, Discord, Matrix and the rest are not
+ * here because nothing in the host reports them yet — the engine may learn them
+ * later, the form should not offer a guess. */
+export const TRANSPORTS = Object.freeze(['im:telegram', 'web', 'cron']);
 
 /** The one transport whose sessions carry a message link worth pasting. */
 export const TELEGRAM = 'im:telegram';
@@ -19,6 +22,18 @@ export const TELEGRAM = 'im:telegram';
 /** Whether the message-link box belongs on screen for this transport. */
 export function showsMessageLink(transport) {
   return transport === TELEGRAM;
+}
+
+/**
+ * Which binding conditions make sense for a transport.
+ *
+ * A web session has no bot, group, chat or sender; a cron task has none either. Only
+ * an IM session knows all of them, so showing those fields for `web` would invite
+ * people to write conditions that can never match.
+ */
+export function visibleConditions(transport) {
+  if (transport === TELEGRAM) return ['bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id'];
+  return [];
 }
 
 /** Access modes, in the order the form offers them. */
@@ -184,7 +199,6 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
       id: text(entry.id),
       name: text(entry.name),
       prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
-      facts: typeof entry.facts === 'string' ? entry.facts : '',
       permission: text(entry.permission) === '' ? null : text(entry.permission)
     }));
   }
@@ -240,7 +254,6 @@ export function restoreFromTemplate(persona, template) {
     name: text(source.name),
     ...(source.icon !== undefined ? { icon: text(source.icon) } : {}),
     prompt: typeof source.prompt === 'string' ? source.prompt : '',
-    ...(source.facts !== undefined ? { facts: typeof source.facts === 'string' ? source.facts : '' } : {}),
     ...(source.permission !== undefined ? { permission: text(source.permission) || null } : {})
   };
 }

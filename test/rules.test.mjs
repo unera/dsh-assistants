@@ -135,3 +135,21 @@ test('notes alone becomes the prompt, an empty notes changes nothing', async () 
   const empty = normalizeState({ ...base, assistants: [{ id: 'a-2', prompt: 'Промпт.', notes: '  ' }] });
   assert.equal(empty.value.assistants[0].prompt, 'Промпт.');
 });
+
+test('legacy facts are folded into the prompt and never written again', async () => {
+  const { normalizeState } = await import('../lib/model.mjs');
+  const base = { version: 1, assistants: [], rules: { assistants: [], users: [] }, defaults: {}, sessions: {}, memory: {} };
+  const { value } = normalizeState({
+    ...base,
+    users: [{ id: 'u-1', name: 'UNera', prompt: 'Программист.', facts: 'Живёт в Германии.' }]
+  });
+  assert.equal(value.users[0].prompt, 'Программист.\n\nЖивёт в Германии.');
+  assert.equal('facts' in value.users[0], false, 'the field is gone from the model');
+
+  const roundTrip = normalizeState(JSON.parse(JSON.stringify(value)));
+  assert.equal(roundTrip.value.users[0].prompt, 'Программист.\n\nЖивёт в Германии.');
+  assert.equal(JSON.stringify(roundTrip.value).includes('"facts"'), false);
+
+  const onlyFacts = normalizeState({ ...base, users: [{ id: 'u-2', facts: 'Только факты.' }] });
+  assert.equal(onlyFacts.value.users[0].prompt, 'Только факты.');
+});

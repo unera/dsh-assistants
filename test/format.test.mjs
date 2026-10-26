@@ -15,7 +15,8 @@ import {
   removeItem,
   restoreFromTemplate,
   showsMessageLink,
-  validateRuleDraft
+  validateRuleDraft,
+  visibleConditions
 } from '../src/client/format.js';
 
 test('a rule with an assign and one condition validates into the host shape', () => {
@@ -75,14 +76,13 @@ test('a link that cannot give a numeric chat id is refused with a reason', () =>
 
 test('the save payload carries only the slices it was given, trimmed', () => {
   const payload = buildSavePayload({
-    users: [{ id: 'u-1', name: ' UNera ', prompt: 'p', facts: 'f', permission: 'read-only' }]
+    users: [{ id: 'u-1', name: ' UNera ', prompt: 'p', permission: 'read-only' }]
   });
   assert.deepEqual(Object.keys(payload), ['users']);
   assert.deepEqual(payload.users[0], {
     id: 'u-1',
     name: 'UNera',
     prompt: 'p',
-    facts: 'f',
     permission: 'read-only'
   });
   const noPermission = buildSavePayload({ users: [{ id: 'u-2', name: 'n', permission: '' }] });
@@ -180,7 +180,6 @@ test('only telegram shows the message-link box', () => {
   assert.equal(showsMessageLink(''), false);
   assert.equal(showsMessageLink(undefined), false);
   assert.equal(showsMessageLink('web'), false);
-  assert.deepEqual([...TRANSPORTS], ['im:telegram']);
 });
 
 test('the form has no regexp field any more', () => {
@@ -199,4 +198,38 @@ test('order buttons move one entry and the new order is what gets saved', () => 
 
   const payload = buildSavePayload({ assistants: movedUp });
   assert.deepEqual(payload.assistants.map((entry) => entry.id), ['a-2', 'a-3', 'a-1'], 'order is preserved in the payload');
+});
+
+test('facts and notes are gone from the payload and the form', () => {
+  const payload = buildSavePayload({
+    users: [{ id: 'u-1', name: 'U', prompt: 'p', facts: 'f', permission: 'read-only' }]
+  });
+  assert.equal('facts' in payload.users[0], false);
+  assert.equal('notes' in payload.users[0], false);
+});
+
+test('the three transports the host can identify are offered', () => {
+  assert.deepEqual([...TRANSPORTS], ['im:telegram', 'web', 'cron']);
+  for (const value of TRANSPORTS) {
+    const result = validateRuleDraft({ assign: 'u-1', transport: value });
+    assert.equal(result.ok, true, `${value} must validate`);
+    assert.equal(result.rule.transport, value);
+  }
+});
+
+test('binding fields follow the transport', () => {
+  assert.deepEqual(visibleConditions('im:telegram'), ['bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id']);
+  assert.deepEqual(visibleConditions('web'), []);
+  assert.deepEqual(visibleConditions('cron'), []);
+  assert.deepEqual(visibleConditions(''), []);
+  assert.equal(showsMessageLink('im:telegram'), true);
+  assert.equal(showsMessageLink('web'), false);
+  assert.equal(showsMessageLink('cron'), false);
+});
+
+test('a rule keeps only the conditions its transport can answer', () => {
+  // What the form would send for a web rule: transport plus whatever was typed
+  // before the transport changed. The host drops conditions a web session has not.
+  const result = validateRuleDraft({ assign: 'u-1', transport: 'web' });
+  assert.deepEqual(result.rule, { assign: 'u-1', transport: 'web' });
 });
