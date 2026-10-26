@@ -11,6 +11,8 @@ test('both rule axes use the shared icon toolbar and link popup', () => {
   assert.match(page, /kind: 'up'/);
   assert.match(page, /kind: 'down'/);
   assert.match(page, /kind: 'fill'/);
+   assert.match(page, /kind: 'check'/);
+   assert.match(page, /da-link-popup__row/);
   assert.match(page, /da-toolbar__separator/);
   assert.match(page, /role: 'dialog'/);
   assert.match(page, /autoFocus: true/);
@@ -23,17 +25,28 @@ test('both rule axes use the shared icon toolbar and link popup', () => {
 
 test('rule toolbar controls have localized accessible labels in every language', () => {
   for (const [language, dict] of Object.entries(DICTIONARIES)) {
-    for (const key of ['common.remove', 'common.cancel', 'rule.moveUp', 'rule.moveDown', 'rule.fillLinks', 'rule.fillLinksHelp']) {
+    for (const key of ['common.remove', 'common.cancel', 'common.ok', 'rule.moveUp', 'rule.moveDown', 'rule.fillLinks', 'rule.fillLinksHelp']) {
       assert.equal(typeof dict[key], 'string', `${language}.${key}`);
       assert.notEqual(dict[key].trim(), '', `${language}.${key} empty`);
     }
   }
 });
 
-test('rule toolbar order is remove, separator, up, down, then fill', () => {
+test('rule toolbar order is fill, separator, remove, separator, up, down', () => {
   const toolbar = page.slice(page.indexOf("{ className: 'da-card__actions' }"), page.indexOf("{ className: 'da-card__actions' }") + 1000);
-  assert.ok(toolbar.indexOf("kind: 'remove'") < toolbar.indexOf('da-toolbar__separator'));
-  assert.ok(toolbar.indexOf('da-toolbar__separator') < toolbar.indexOf("kind: 'up'"));
-  assert.ok(toolbar.indexOf("kind: 'up'") < toolbar.indexOf("kind: 'down'"));
-  assert.ok(toolbar.indexOf("kind: 'down'") < toolbar.indexOf("kind: 'fill'"));
+  const fill = toolbar.indexOf("kind: 'fill'");
+  const separators = [...toolbar.matchAll(/da-toolbar__separator/g)].map((match) => match.index);
+  const remove = toolbar.indexOf("kind: 'remove'");
+  const up = toolbar.indexOf("kind: 'up'");
+  const down = toolbar.indexOf("kind: 'down'");
+  assert.ok(fill >= 0 && separators[0] > fill && remove > separators[0]);
+  assert.ok(separators[1] > remove && up > separators[1] && down > up);
+});
+
+test('link popup puts help above one input/action row', () => {
+  const popup = page.slice(page.indexOf("className: 'da-link-popup'"), page.indexOf("className: 'da-link-popup'" ) + 1600);
+  assert.ok(popup.indexOf("className: 'da-hint'") < popup.indexOf("da-link-popup__row"));
+  assert.match(popup, /kind: 'check'/);
+  assert.match(popup, /common\.ok/);
+  assert.match(popup, /common\.cancel/);
 });

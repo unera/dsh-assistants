@@ -854,7 +854,8 @@ function RuleIcon({ kind }) {
     remove: 'M6 6l12 12M18 6L6 18',
     up: 'M12 19V5m0 0l-5 5m5-5l5 5',
     down: 'M12 5v14m0 0l-5-5m5 5l5-5',
-    fill: 'M4 19l3.5-1 9.8-9.8a2.1 2.1 0 0 0-3-3L4.5 15.9 4 19zM13.5 6.5l3 3'
+    fill: 'M4 19l3.5-1 9.8-9.8a2.1 2.1 0 0 0-3-3L4.5 15.9 4 19zM13.5 6.5l3 3',
+    check: 'M5 12l4 4L19 6'
   };
   return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }, h('path', { d: paths[kind] }));
 }
@@ -916,13 +917,37 @@ function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChang
       h(
         'span',
         { className: 'da-card__actions' },
+        showsMessageLink(draft.transport) ? RuleIconButton({ kind: 'fill', label: t('rule.fillLinks'), onClick: () => setLinkPopup(true) }) : null,
+        h('span', { className: 'da-toolbar__separator', role: 'separator', 'aria-orientation': 'vertical' }),
         RuleIconButton({ kind: 'remove', label: t('common.remove'), onClick: onRemove }),
         h('span', { className: 'da-toolbar__separator', role: 'separator', 'aria-orientation': 'vertical' }),
         RuleIconButton({ kind: 'up', label: t('rule.moveUp'), disabled: index === 0, onClick: () => onMove(index - 1) }),
-        RuleIconButton({ kind: 'down', label: t('rule.moveDown'), disabled: index === count - 1, onClick: () => onMove(index + 1) }),
-        showsMessageLink(draft.transport) ? RuleIconButton({ kind: 'fill', label: t('rule.fillLinks'), onClick: () => setLinkPopup(true) }) : null
+        RuleIconButton({ kind: 'down', label: t('rule.moveDown'), disabled: index === count - 1, onClick: () => onMove(index + 1) })
       )
     ),
+    linkPopup && showsMessageLink(draft.transport)
+      ? h(
+          'div',
+          { className: 'da-link-popup', role: 'dialog', 'aria-label': t('rule.fillLinks') },
+          h('p', { className: 'da-hint' }, t('rule.fillLinksHelp')),
+          h(
+            'div',
+            { className: 'da-link-popup__row' },
+            input({ autoFocus: true, value: link, placeholder: 'https://t.me/c/…', onChange: (event) => setLink(event.target.value) }),
+            h('button', { type: 'button', className: 'da-button da-button--ghost da-icon-button', title: t('common.ok'), 'aria-label': t('common.ok'), onClick: () => {
+              const parsed = parseChatLink(link);
+              if (!parsed.ok) {
+                setDraft({ ...draft, __linkError: parsed.reason });
+                return;
+              }
+              commit({ ...draft, group_id: parsed.groupId ?? '', chat_id: parsed.chatId ?? '', thread_id: parsed.threadId ?? '', __linkError: null });
+              setLinkPopup(false);
+            } }, h(RuleIcon, { kind: 'check' })),
+            h('button', { type: 'button', className: 'da-button da-button--ghost da-icon-button', title: t('common.cancel'), 'aria-label': t('common.cancel'), onClick: () => setLinkPopup(false) }, h(RuleIcon, { kind: 'remove' }))
+          ),
+          draft.__linkError ? h('span', { className: 'da-error' }, t(draft.__linkError)) : null
+        )
+      : null,
     h(
       'div',
       { className: 'da-grid' },
@@ -966,29 +991,6 @@ function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChang
         )
       )
     ),
-    linkPopup && showsMessageLink(draft.transport)
-      ? h(
-          'div',
-          { className: 'da-link-popup', role: 'dialog', 'aria-label': t('rule.fillLinks') },
-          h('p', { className: 'da-hint' }, t('rule.fillLinksHelp')),
-          input({ autoFocus: true, value: link, placeholder: 'https://t.me/c/…', onChange: (event) => setLink(event.target.value) }),
-          h(
-            'span',
-            { className: 'da-link-popup__actions' },
-            h('button', { type: 'button', className: 'da-button', onClick: () => {
-              const parsed = parseChatLink(link);
-              if (!parsed.ok) {
-                setDraft({ ...draft, __linkError: parsed.reason });
-                return;
-              }
-              commit({ ...draft, group_id: parsed.groupId ?? '', chat_id: parsed.chatId ?? '', thread_id: parsed.threadId ?? '', __linkError: null });
-              setLinkPopup(false);
-            } }, 'OK'),
-            h('button', { type: 'button', className: 'da-button da-button--ghost da-icon-button', title: t('common.cancel'), 'aria-label': t('common.cancel'), onClick: () => setLinkPopup(false) }, h(RuleIcon, { kind: 'remove' }))
-          ),
-          draft.__linkError ? h('span', { className: 'da-error' }, t(draft.__linkError)) : null
-        )
-      : null,
     validation.ok ? null : h('p', { className: 'da-error' }, validation.errors.map((key) => t(key)).join(' '))
   );
 }
