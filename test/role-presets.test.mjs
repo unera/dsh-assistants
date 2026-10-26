@@ -13,8 +13,30 @@ test('role presets contain the nine localized roles', () => {
       assert.notEqual(entry.name, '');
       assert.notEqual(entry.role, '');
       assert.notEqual(entry.prompt, '');
-      assert.match(entry.name, new RegExp(`${entry.role} `));
+      assert.notEqual(entry.name, entry.role);
     }
+  }
+});
+
+test('role presets use the exact requested localized names', () => {
+  const expected = {
+    ru: {
+      programmer: 'Сергей Дебагов', reviewer: 'Душман Переделычев', critic: 'Эраст Помидоров',
+      assistant: 'Мотя Принеси-Подай', architect: 'Святослав Облачный', teacher: 'Марья Валидоловна',
+      analyst: 'Иннокентий Трендов', editor: 'Лев Сократов', proofreader: 'Запятослав Очепяткин'
+    },
+    zh: {
+      programmer: '扣丁 (Kòu Dīng)', reviewer: '查错 (Chá Cuò)', critic: '不信 (Bù Xìn)', assistant: '没办法 (Méi Bànfǎ)', architect: '大版 (Dà Bǎn)',
+      teacher: '听话 (Tīng Huà)', analyst: '算钱 (Suàn Qián)', editor: '改改 (Gǎi Gǎi)', proofreader: '点差 (Diǎn Chā)'
+    },
+    en: {
+      programmer: 'Linus Blue-Screen', reviewer: 'Luke Warm-Approval', critic: 'Gordon Hate-All',
+      assistant: 'Daisy Task-Overload', architect: 'Archie Texture', teacher: 'Grace Silence-Please',
+      analyst: 'Anna Lysis', editor: 'Red Act', proofreader: 'Typo Killer'
+    }
+  };
+  for (const [language, names] of Object.entries(expected)) {
+    for (const [key, name] of Object.entries(names)) assert.equal(rolePreset(key, language).name, name);
   }
 });
 
@@ -31,7 +53,7 @@ test('applying a preset replaces name/prompt and generates a fresh icon', () => 
   const preset = rolePreset('programmer', 'ru');
   const original = { id: 'a-1', name: 'Old', icon: 'old', prompt: 'old prompt', permission: 'workspace-write' };
   const applied = applyRolePreset(original, preset, () => 'new-icon');
-  assert.equal(applied.name, 'Программист Иннокентий');
+  assert.equal(applied.name, 'Сергей Дебагов');
   assert.equal(applied.role, 'Программист');
   assert.equal(applied.icon, 'new-icon');
   assert.equal(applied.prompt, preset.prompt);
