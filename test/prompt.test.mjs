@@ -54,13 +54,17 @@ test('a 1900-character persona plus 5000 of memory keeps the persona whole', () 
   const persona = 'п'.repeat(1800);
   const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: persona }, aboutUser: [{ text: 'м'.repeat(5000) }] });
   assert.equal(rendered.text.includes(persona), true, 'the persona is untouched');
-  assert.deepEqual(rendered.droppedSections, ['memory']);
+  assert.deepEqual(rendered.droppedSections, [], 'memory is measured, not "dropped"');
+  assert.equal(rendered.budget.memoryTruncated, true);
+  assert.equal(rendered.budget.personaTruncated, false);
   assert.ok(rendered.length <= DEFAULT_LIMIT);
 });
 
 test('a 2500-character persona is cut, and the memory stays', () => {
   const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'п'.repeat(2500) }, aboutUser: [{ text: 'маркер-памяти' }] });
-  assert.deepEqual(rendered.droppedSections, ['persona']);
+  assert.deepEqual(rendered.droppedSections, ['persona:truncated']);
+  assert.equal(rendered.budget.personaTruncated, true);
+  assert.equal(rendered.budget.memoryTruncated, false);
   assert.equal(rendered.text.includes('маркер-памяти'), true);
   assert.ok(rendered.text.length <= DEFAULT_LIMIT);
 });
@@ -75,7 +79,7 @@ test('over the total limit, memory gives way and the personas stay', () => {
     limit: 2500
   });
   assert.equal(truncated, true);
-  assert.ok(droppedSections.includes('memory'));
+  assert.equal(droppedSections.includes('memory'), false, 'memory loss is reported by numbers');
   assert.ok(text.length <= 2500, `rendered ${text.length} chars`);
   assert.match(text, /# кто ты/, 'the persona survives, memory is what gets cut');
 });
@@ -87,7 +91,7 @@ test('personas are capped at 2000 and the memory is not touched', () => {
     aboutUser: [{ text: 'факт-маркер' }]
   });
   assert.equal(rendered.truncated, true);
-  assert.ok(rendered.droppedSections.includes('persona'));
+  assert.ok(rendered.droppedSections.includes('persona:truncated'));
   assert.match(rendered.text, /факт-маркер/, 'memory stays');
   // The cut persona sits inside its own 2000 budget; the guidance block after it is
   // instructions, not persona, and is counted only toward the total.

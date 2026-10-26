@@ -63,3 +63,36 @@ test('an assembly with no text is not a preview', async () => {
   const preview = createFullPromptPreview({ resolveService: () => serviceWith([{ name: 'a', text: '' }]) });
   assert.equal((await preview.build()).error, 'empty-assembly');
 });
+
+test('our own render is inserted after the persona blocks, marked as ours', async () => {
+  const preview = createFullPromptPreview({
+    resolveService: () => serviceWith([
+      { name: 'harness:identity', text: 'ты модель' },
+      { name: 'deployment:persona-prefix', text: 'персона профиля' },
+      { name: 'memory-guide', text: 'про память' }
+    ])
+  });
+  const answer = await preview.build({}, { text: 'НАША СЕКЦИЯ', name: OWN_SECTION, order: 120 });
+  assert.equal(answer.available, true);
+  assert.equal(answer.inserted, true);
+  assert.equal(answer.placedAfter, 'deployment:persona-prefix');
+  assert.deepEqual(answer.sections.map((section) => section.name), [
+    'harness:identity',
+    'deployment:persona-prefix',
+    OWN_SECTION,
+    'memory-guide'
+  ]);
+  assert.equal(answer.sections[2].ours, true);
+  assert.match(answer.text, /персона профиля\n\nНАША СЕКЦИЯ\n\nпро память/);
+  assert.equal(answer.ours.length, 'НАША СЕКЦИЯ'.length);
+  assert.equal(answer.total, answer.text.length);
+});
+
+test('without an anchor our section still lands in the prompt', async () => {
+  const preview = createFullPromptPreview({
+    resolveService: () => serviceWith([{ name: 'memory-guide', text: 'про память' }])
+  });
+  const answer = await preview.build({}, { text: 'НАШЕ' });
+  assert.deepEqual(answer.sections.map((section) => section.name), [OWN_SECTION, 'memory-guide']);
+  assert.equal(answer.placedAfter, null);
+});

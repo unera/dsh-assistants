@@ -516,6 +516,9 @@ function numbersLine(t, parts, full) {
     `${t('preview.memory')} ${memory}`,
     `${t('preview.instructions')} ${instructions}`
   ];
+  if (full?.available === true && typeof full.total === 'number') {
+    numbers[0] = `${t('preview.total')} ${full.total}`;
+  }
   return numbers.join(' · ');
 }
 
@@ -577,6 +580,13 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
       { className: 'da-hint' },
       busy ? t('preview.loading') : numbersLine(t, parts, full)
     ),
+    full !== null && full.available === true
+      ? h(
+          'p',
+          { className: 'da-hint' },
+          full.inserted === true ? t('preview.fullInserted') : t('preview.fullAsIs')
+        )
+      : null,
     full !== null && full.available !== true
       ? h('p', { className: 'da-hint' }, `${t('preview.fullUnavailable')} (${full.error ?? 'unknown'})`)
       : null,

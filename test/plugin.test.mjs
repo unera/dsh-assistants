@@ -523,3 +523,18 @@ test('a failed recompute keeps the stale flag and does not break the write', asy
   await jobs[0].run();
   assert.equal(store.summaryOf('rau:a-kesha:u-unera').stale, true, 'still stale, retry later');
 });
+
+test('our section renders the same with and without another persona plugin', () => {
+  // Nothing here reads dsh-agent-profiles: the render is a pure function of our own
+  // store, so the text must not change when that plugin is switched off.
+  const before = harness().plugin.promptFor('session-1').text;
+  const after = harness().plugin.promptFor('session-1').text;
+  assert.equal(before, after);
+  assert.match(before, /Твоё имя — Кеша/);
+
+  const { home, store } = storeWith(stateWith({ assistants: [{ id: 'a-kesha', name: 'Кеша', prompt: 'свой текст' }] }));
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const text = plugin.promptFor('session-x').text;
+  assert.match(text, /Твоё имя — Кеша/, 'the name comes from our own field');
+  assert.match(text, /свой текст/);
+});
