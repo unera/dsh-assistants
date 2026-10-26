@@ -362,14 +362,14 @@ function MemoryPanel({
     }
   };
 
-  const column = (kind, title, key) => {
+  const column = (kind, title, key, titleHint = null) => {
     const rows = rowsOf(key);
     const summary = summaryOf(kind);
     const summaryEditing = editing !== null && editing.kind === `${kind}-summary`;
     return h(
       'section',
       { className: 'da-memcol' },
-      h('h3', { className: 'da-memcol__title' }, title),
+      h('h3', { className: 'da-memcol__title', title: titleHint ?? undefined }, title),
       // The summary sits above the rule, with its own refresh glyph.
       h(
         'div',
@@ -393,15 +393,27 @@ function MemoryPanel({
                   'button',
                   {
                     type: 'button',
-                    className: 'da-button',
+                    className: 'da-button da-button--icon da-button--square',
+                    title: t('common.save'),
+                    'aria-label': t('common.save'),
                     onClick: () => {
                       onSummaryChange(summary.key, summaryDraft.current, rows.length);
                       setEditing(null);
                     }
                   },
-                  t('common.save')
+                  '✓'
                 ),
-                h('button', { type: 'button', className: 'da-button', onClick: () => setEditing(null) }, t('common.cancel'))
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'da-button da-button--icon da-button--square',
+                    title: t('common.cancel'),
+                    'aria-label': t('common.cancel'),
+                    onClick: () => setEditing(null)
+                  },
+                  '✕'
+                )
               )
             )
           : h('span', { className: 'da-summary__text' }, summary?.entry?.text ?? t('memory.noSummary')),
@@ -484,7 +496,7 @@ function MemoryPanel({
     h(
       'div',
       { className: 'da-memcols' },
-      column('forUser', t('memory.forUser'), forKey),
+      column('forUser', t('memory.forUser'), forKey, t('memory.forUserHint')),
       column('aboutUser', t('memory.aboutUser'), aboutKey)
     )
   );

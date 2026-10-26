@@ -69,7 +69,9 @@ export const CSS = `
 .da-memrow__text { font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .da-memrow__edit { display: flex; flex-direction: column; gap: 6px; }
 .da-memrow__edit .da-area { min-height: 100px; }
-.da-memrow__actions { display: flex; gap: 6px; justify-content: flex-end; }
+/* Edit-mode buttons: the block is as wide as the field, the two squares sit right. */
+.da-memrow__actions { align-items: center; display: flex; gap: 6px; justify-content: flex-end; width: 100%; }
+.da-memrow__actions .da-button { flex: 0 0 auto; }
 .da-inner-tabs { border-bottom: 1px solid rgba(127,127,127,.35); display: flex; gap: 3px; margin-bottom: 4px; }
 .da-preview { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
 /* The details panel is a column too, so its growing field cannot push past the card. */

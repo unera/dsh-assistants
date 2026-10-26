@@ -281,7 +281,10 @@ test('the summary route recomputes through the model and stores it with its coun
   store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'любит краткость');
   store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'живёт в Германии');
   const summariser = {
-    summarise: async ({ rows }) => ({ ok: true, text: `сводка по ${rows.length} записям` })
+    summarise: async ({ forUser = [], aboutUser = [] }) => ({
+      ok: true,
+      text: `сводка по ${aboutUser.length + forUser.length} записям`
+    })
   };
   const routes = createRoutes({ store, resolver, memory, log, summariser });
 
@@ -325,4 +328,32 @@ test('the preview prefers the summary over the raw rows', async () => {
   const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
   assert.match(answer.json.text, /сжатая сводка/);
   assert.doesNotMatch(answer.json.text, /сырой факт/);
+});
+
+test('diag reports what the plugin can see, and whether summaries can run', async () => {
+  const { home, store, log } = storeWith(stateWith());
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    services: () => ({
+      candidates: [
+        { name: 'llm', get: 'absent', property: 'absent', kind: 'absent' },
+        { name: 'sessions', get: 'object', property: 'object', kind: 'object' }
+      ],
+      contextKeys: ['get', 'inject', 'logger'],
+      rootKeys: []
+    }),
+    summariser: { available: () => false, summarise: async () => ({ ok: false, error: 'llm-unavailable' }) }
+  });
+  const answer = await call(routes.handler, 'GET', '/__as/diag');
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.summariser.available, false);
+  const services = answer.json.services;
+  assert.equal(services.candidates.find((row) => row.name === 'llm').kind, 'absent');
+  assert.equal(services.candidates.find((row) => row.name === 'sessions').kind, 'object');
+  assert.deepEqual(services.contextKeys, ['get', 'inject', 'logger']);
 });

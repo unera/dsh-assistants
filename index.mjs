@@ -23,6 +23,7 @@ import { createPermissionApplier } from './lib/permission.mjs';
 import { createRoutes } from './lib/routes.mjs';
 import { createBotDirectory } from './lib/bots.mjs';
 import { createSummariser } from './lib/summary.mjs';
+import { probeServices } from './lib/services.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 
@@ -147,6 +148,9 @@ export function createPlugin(config = {}, deps = {}) {
   const clientReports = { last: null };
   let bots = deps.bots ?? null;
   let summariser = deps.summariser ?? null;
+  // Kept for `/__as/diag`: the honest answer to "can this plugin see the model?" is a
+  // probe of the live context, not a guess about service names.
+  const hostCtx = { current: null };
   const routes = createRoutes({
     store,
     resolver,
@@ -157,7 +161,8 @@ export function createPlugin(config = {}, deps = {}) {
     bots: () => bots,
     get summariser() {
       return summariser;
-    }
+    },
+    services: () => (hostCtx.current === null ? null : probeServices(hostCtx.current))
   });
 
   /** Parent pair of a subagent session, or null. */
@@ -276,6 +281,7 @@ export function createPlugin(config = {}, deps = {}) {
     /** Wire everything into the host. */
     mount(ctx) {
       const disposals = [];
+      hostCtx.current = ctx;
 
       // `ctx.logger` is a factory in this host (`ctx.logger('dsh-im:…')`), not an
       // object: checking only for an object left every log line silent.

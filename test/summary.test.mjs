@@ -5,6 +5,7 @@ import {
   SUMMARY_LIMIT,
   bucketKeyFor,
   clampSummary,
+  buildFactsMarkdown,
   createSummariser,
   summaryKeyFor,
   summaryMessages
@@ -58,7 +59,44 @@ test('a model answer becomes the summary, clamped', async () => {
   assert.equal(result.text, 'UNera любит краткость. Живёт в Германии.');
 });
 
-test('an empty bucket needs no model at all', async () => {
-  const summariser = createSummariser({ resolveService: () => null });
-  assert.deepEqual(await summariser.summarise({ rows: [] }), { ok: true, text: '' });
+test('both buckets empty means an error, and the model is never asked', async () => {
+  let called = false;
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream() {
+        called = true;
+        yield { type: 'text-delta', text: 'x' };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  assert.deepEqual(await summariser.summarise({ forUser: [], aboutUser: [] }), {
+    ok: false,
+    error: 'empty-buckets'
+  });
+  assert.equal(called, false, 'no request was made');
+});
+
+test('the model receives markdown with both sections, rules first', async () => {
+  let sent = null;
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream(options) {
+        sent = options.messages;
+        yield { type: 'text-delta', text: 'сводка' };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm' })
+  });
+  await summariser.summarise({ forUser: [{ text: 'без воды' }], aboutUser: [{ text: 'любит краткость' }] });
+  assert.equal(
+    sent[1].content,
+    '## прочие правила для ассистента\n- без воды\n\n## информация о пользователе\n- любит краткость'
+  );
+});
+
+test('an empty bucket leaves its section out of the markdown', () => {
+  assert.equal(buildFactsMarkdown({ aboutUser: [{ text: 'факт' }] }), '## информация о пользователе\n- факт');
+  assert.equal(buildFactsMarkdown({ forUser: [{ text: 'правило' }] }), '## прочие правила для ассистента\n- правило');
+  assert.equal(buildFactsMarkdown({ forUser: [], aboutUser: [] }), '');
 });
