@@ -11,8 +11,12 @@ export const CSS = `
 .da-title { font-size: 18px; margin: 0; }
 /* Real tabs, the same shape dsh-agent-profiles uses: a bottom rule with the active
    tab sitting on it, rounded at the top only. */
-.da-tabs { display: flex; gap: 3px; flex-wrap: wrap; border-bottom: 1px solid rgba(127,127,127,.35); }
-.da-tab { padding: 4px 11px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+/* One line, always: a second row of tabs eats the vertical space this page is
+   fighting for. On a narrow screen the row scrolls sideways instead. */
+.da-tabs { display: flex; gap: 3px; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; border-bottom: 1px solid rgba(127,127,127,.35); }
+.da-tabs::-webkit-scrollbar { height: 4px; }
+.da-tabs::-webkit-scrollbar-thumb { background: rgba(127,127,127,.4); border-radius: 999px; }
+.da-tab { flex: 0 0 auto; white-space: nowrap; padding: 4px 11px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .da-tab:hover { color: inherit; background: rgba(127,127,127,.08); }
 .da-tab-on { border-color: rgba(127,127,127,.35); background: rgba(127,127,127,.12); font-weight: 600; }
 .da-panel { display: flex; flex-direction: column; gap: 10px; }
@@ -24,7 +28,10 @@ export const CSS = `
 .da-col--tools { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
 .da-col--main { display: flex; flex-direction: column; min-width: 0; }
 .da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
-.da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 0 0 10px 10px; border-top: none; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 120px; max-height: 220px; overflow: auto; }
+/* The list is capped, not stretched: the block is as tall as the list, and the two
+   button columns stretch to that height. With restore moved to the right column the
+   left column no longer sets the height, so the cap (150px) is what you see. */
+.da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 0 0 10px 10px; border-top: none; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 96px; max-height: 150px; overflow: auto; }
 .da-list__empty { padding: 8px; }
 .da-item { align-items: center; background: transparent; border: 1px solid transparent; border-radius: 8px; color: inherit; cursor: pointer; display: flex; gap: 6px; margin: 2px 4px; padding: 4px 8px; text-align: left; }
 .da-item:hover { background: rgba(127,127,127,.1); }
@@ -42,6 +49,7 @@ export const CSS = `
   .da-col--main { order: 1; }
 }
 .da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.da-card > .da-form__actions { margin-top: auto; }
 .da-card__head { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .da-card__head code { opacity: .6; font-size: 11px; }
 .da-card__actions { display: flex; gap: 4px; }
@@ -51,7 +59,11 @@ export const CSS = `
 .da-button { border: 1px solid rgba(127,127,127,.4); border-radius: 8px; background: rgba(127,127,127,.12); color: inherit; cursor: pointer; padding: 6px 12px; }
 .da-button--ghost { border-color: transparent; background: transparent; padding: 2px 6px; }
 .da-button:disabled { cursor: default; opacity: .4; }
-.da-toolbar { align-items: center; display: flex; gap: 10px; position: sticky; bottom: 0; padding-top: 8px; background: inherit; }
+.da-toolbar { align-items: center; display: flex; gap: 10px; justify-content: flex-end; position: sticky; bottom: 0; padding-top: 8px; background: inherit; }
+.da-toolbar .da-button { width: auto; }
+/* The form's own footer: the button keeps its natural width and sits in the corner. */
+.da-form__actions { align-items: center; display: flex; gap: 10px; justify-content: flex-end; margin-top: 2px; }
+.da-form__actions .da-button { width: auto; flex: 0 0 auto; }
 .da-status--ok { color: #3fa45b; }
 .da-status--warn { color: #c8963e; }
 .da-status--error { color: #e05252; }

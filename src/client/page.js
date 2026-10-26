@@ -134,7 +134,18 @@ function Toolbar({ t, onSave, status }) {
  * @param {object} props `{t, list, template, onChange, onExport, onImport}`
  */
 function PersonaScreen(props) {
-  const { t, list, template, onChange, onExport, onImport, isUserScreen = false, title = '' } = props;
+  const {
+    t,
+    list,
+    template,
+    onChange,
+    onExport,
+    onImport,
+    isUserScreen = false,
+    title = '',
+    status = null,
+    onSave = () => {}
+  } = props;
   const [selected, setSelected] = useState(0);
   const fileInput = useRef(null);
   const current = list[selected] ?? null;
@@ -189,8 +200,7 @@ function PersonaScreen(props) {
         { className: 'da-col da-col--tools' },
         iconButton('+', t('common.add'), add),
         iconButton('⧉', t('common.duplicate'), duplicate, { disabled: current === null }),
-        iconButton('✕', t('common.remove'), remove, { disabled: current === null }),
-        iconButton('↺', t('common.restore'), restore, { disabled: current === null })
+        iconButton('✕', t('common.remove'), remove, { disabled: current === null })
       ),
       // Middle: the heading glued to its list, no gap between them.
       h(
@@ -224,6 +234,8 @@ function PersonaScreen(props) {
         { className: 'da-col da-col--tools' },
         iconButton(h(PageArrow, { direction: 'in' }), t('common.import'), () => fileInput.current?.click()),
         iconButton(h(PageArrow, { direction: 'out' }), t('common.export'), onExport),
+        // Restore sits at the bottom of this column so the list above it is shorter.
+        iconButton('↺', t('common.restore'), restore, { disabled: current === null }),
         h('input', {
           ref: fileInput,
           type: 'file',
@@ -274,7 +286,13 @@ function PersonaScreen(props) {
                   ...PERMISSIONS.map((mode) => h('option', { key: mode, value: mode }, mode))
                 )
               )
-            : null
+            : null,
+          h(
+            'div',
+            { className: 'da-form__actions' },
+            status === null ? null : h('span', { className: `da-status da-status--${status.kind}` }, status.text),
+            h('button', { type: 'button', className: 'da-button', onClick: onSave }, t('common.save'))
+          )
         )
   );
 }
@@ -467,6 +485,8 @@ export function AssistantsPage(props) {
         { className: 'da-section' },
         h(PersonaScreen, {
           t: translate,
+          status,
+          onSave: () => submit(buildSavePayload(isAssistant ? { assistants: list } : { users: list })),
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,
@@ -478,11 +498,6 @@ export function AssistantsPage(props) {
           onExport: () =>
             downloadJson('dsh-assistants.json', exportPayload({ ...data, assistants: assistantsView, users: usersView })),
           onImport: importConfiguration
-        }),
-        h(Toolbar, {
-          t: translate,
-          status,
-          onSave: () => submit(buildSavePayload(isAssistant ? { assistants: list } : { users: list }))
         })
       );
     }
@@ -521,7 +536,6 @@ export function AssistantsPage(props) {
   return h(
     'div',
     { className: 'da-page' },
-    h('h1', { className: 'da-title' }, translate('nav.title')),
     h(Tabs, { tabs, active: tab, onPick: setTab, label: translate('nav.title') }),
     h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body)
   );
