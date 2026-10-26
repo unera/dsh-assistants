@@ -40,6 +40,12 @@ test('russian is actually translated where english is, not copied', () => {
   assert.ok(copied.length <= 3, `too many identical en/ru entries: ${copied.join(', ')}`);
 });
 
+test('composer refusal is localized as a plain no', () => {
+  assert.equal(DICTIONARIES.en['composer.none'], 'none');
+  assert.equal(DICTIONARIES.ru['composer.none'], 'нет');
+  assert.equal(DICTIONARIES.zh['composer.none'], '无');
+});
+
 test('message keys referenced by the composer exist in all languages', () => {
   for (const key of ['composer.assistant', 'composer.user', 'composer.hint', 'common.none']) {
     for (const language of languages) {

@@ -4,7 +4,7 @@
 export const CSS = `
 /* One row with even gaps: fixed label width, equal select widths and heights, and a
    little air between the row and the composer itself. */
-.da-composer { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin: 6px 0 8px; }
+.da-composer { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin: 0 0 8px; position: relative; top: 2px; }
 .da-composer__label { align-items: center; display: flex; gap: 6px; opacity: .85; }
 /* Label and select sit tight; the label's left edge lines up with the input field. */
 .da-composer__label > span { flex: 0 0 auto; margin-right: 0; }
@@ -59,6 +59,8 @@ export const CSS = `
 .da-item__icon { font-size: 15px; }
 .da-item__name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .da-button--icon { align-items: center; display: flex; justify-content: center; min-width: 30px; padding: 6px 8px; }
+.da-icon-field { align-items: center; display: flex; gap: 6px; }
+.da-icon-field .da-input { flex: 1 1 auto; min-width: 0; }
 /* The save column: one button, its own width, centred against the list. */
 .da-col--save { align-items: center; display: flex; flex-direction: column; justify-content: center; }
 /* Save button and its status: one under the other, its own width. */

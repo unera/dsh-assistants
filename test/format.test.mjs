@@ -4,12 +4,15 @@ import assert from 'node:assert/strict';
 import {
   CONDITION_FIELDS,
   HOST_TRANSPORTS,
+  ICONS,
+  randomIcon,
   TRANSPORTS,
   buildSavePayload,
   duplicatePersona,
   exportPayload,
   innerPanel,
   pickerMode,
+  sessionChoice,
   editMemoryRow,
   memoryPayload,
   memoryRows,
@@ -119,12 +122,13 @@ test('a link that cannot give a numeric chat id is refused with a reason', () =>
 
 test('the save payload carries only the slices it was given, trimmed', () => {
   const payload = buildSavePayload({
-    users: [{ id: 'u-1', name: ' UNera ', prompt: 'p', permission: 'read-only' }]
+    users: [{ id: 'u-1', name: ' UNera ', prompt: 'p', icon: ' 👤 ', permission: 'read-only' }]
   });
   assert.deepEqual(Object.keys(payload), ['users']);
   assert.deepEqual(payload.users[0], {
     id: 'u-1',
     name: 'UNera',
+     icon: '👤',
     prompt: 'p',
     permission: 'read-only'
   });
@@ -132,6 +136,16 @@ test('the save payload carries only the slices it was given, trimmed', () => {
   assert.equal(noPermission.users[0].permission, null);
   const defaults = buildSavePayload({ defaults: { assistant: 'a-1', user: ' ' } });
   assert.deepEqual(defaults.defaults, { assistant: 'a-1', user: null });
+});
+
+test('random icons are category-specific and empty payload icons are filled', () => {
+  assert.equal(ICONS.user.length, 10);
+  assert.equal(ICONS.assistant.length, 10);
+  assert.ok(ICONS.user.includes(randomIcon('user')));
+  assert.ok(ICONS.assistant.includes(randomIcon('assistant')));
+  const payload = buildSavePayload({ users: [{ id: 'u-1' }], assistants: [{ id: 'a-1' }] });
+  assert.ok(ICONS.user.includes(payload.users[0].icon));
+  assert.ok(ICONS.assistant.includes(payload.assistants[0].icon));
 });
 
 test('assistant payload never carries a permission field', () => {
@@ -465,9 +479,18 @@ test('the three inner panels are chosen one at a time, in order', () => {
   assert.equal(innerPanel('memory', true), 'details', 'a virtual user has no tabs');
 });
 
+test('an explicit null choice stays empty independently from the preset', () => {
+  const session = { assistant: null, user: 'u-1' };
+  assert.equal(sessionChoice(session, 'assistant', 'a-preset'), '');
+  assert.equal(sessionChoice(session, 'user', 'u-preset'), 'u-1');
+  assert.equal(sessionChoice({ user: null }, 'assistant', 'a-preset'), 'a-preset');
+  assert.equal(sessionChoice({ assistant: null }, 'user', 'u-preset'), 'u-preset');
+});
+
 test('the composer pickers are editable until the conversation starts', () => {
   assert.equal(pickerMode({ hasMessages: false, unknown: false }), 'edit');
   assert.equal(pickerMode({ hasMessages: true, unknown: false }), 'read');
+  assert.equal(pickerMode({ promptAttempted: true, unknown: true }), 'read', 'a submitted prompt locks immediately');
   assert.equal(pickerMode({ unknown: true }), 'edit', 'an unknown session keeps its pickers usable');
   assert.equal(pickerMode(), 'edit');
 });

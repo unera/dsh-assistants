@@ -6,7 +6,7 @@
 // pretending to work — a picker that saves nowhere is worse than no picker.
 
 import { createElement as h, useEffect, useState } from 'react';
-import { personaLabel, pickerMode } from './format.js';
+import { personaLabel, pickerMode, sessionChoice } from './format.js';
 import { getResolve, getSessionInfo, setSession } from './api.js';
 import { pickState, usePluginState } from './hooks.js';
 
@@ -33,8 +33,8 @@ export function AssistantsPicker(props) {
   // The session's own choice wins; until one is made we show what the rules
   // resolved to, which is what the first message will actually use.
   const manual = sessionId === '' ? null : data.sessions[sessionId] ?? null;
-  const assistantId = manual?.assistant ?? preset.assistant ?? data.defaults.assistant ?? '';
-  const userId = manual?.user ?? preset.user ?? data.defaults.user ?? '';
+  const assistantId = sessionChoice(manual, 'assistant', preset.assistant ?? data.defaults.assistant);
+  const userId = sessionChoice(manual, 'user', preset.user ?? data.defaults.user);
 
   useEffect(() => {
     if (state === null) reload();
@@ -110,7 +110,7 @@ export function AssistantsPicker(props) {
 
   const optionsFor = (list, current) => [
     // "<нет>" is a real choice, not an empty field: the session then has no pair at all.
-    h('option', { key: '__none', value: '' }, t ? t('composer.none') : '—'),
+    h('option', { key: '__none', value: '' }, t ? t('composer.none') : 'нет'),
     ...ordered(list, current).map((entry) =>
       h('option', { key: entry.id, value: entry.id }, personaLabel(entry) || entry.id)
     )

@@ -15,7 +15,26 @@ export const PERMISSIONS = Object.freeze(['danger-full-access', 'workspace-write
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
+export const ICONS = Object.freeze({
+  user: Object.freeze(['👤', '🧑', '🧔', '👩', '😎', '👑', '🥷', '🦸', '🎒', '👶']),
+  assistant: Object.freeze(['🤖', '🧠', '⚙️', '👾', '⚡️', '🔮', '🛰', '🛸', '🕹', '🛠'])
+});
+
+export function randomIcon(kind = 'assistant') {
+  const list = ICONS[kind] ?? ICONS.assistant;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
+
+export function nodeKey(entry) {
+  return entry?.options?.key ?? entry?.key ?? entry?.props?.key ?? null;
+}
+
+export function personaForKind(session, kind = 'assistant') {
+  const persona = kind === 'user' ? session?.user : session?.assistant;
+  return persona === null || persona === undefined ? null : persona;
+}
 
 /**
  * Every IM channel `@xmanrui/dsh-im` implements, with what a rule can bind on and
@@ -383,7 +402,7 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
     payload.assistants = assistants.map((entry) => ({
       id: text(entry.id),
       name: text(entry.name),
-      icon: text(entry.icon),
+      icon: text(entry.icon) || randomIcon('assistant'),
       prompt: typeof entry.prompt === 'string' ? entry.prompt : ''
     }));
   }
@@ -392,7 +411,8 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
       id: text(entry.id),
       name: text(entry.name),
       prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
-      permission: text(entry.permission) === '' ? null : text(entry.permission)
+      icon: text(entry.icon) || randomIcon('user'),
+       permission: text(entry.permission) === '' ? null : text(entry.permission)
     }));
   }
   if (rules !== undefined && rules !== null && typeof rules === 'object') {
@@ -605,7 +625,19 @@ export function removeMemoryRow(rows, index) {
  * an open chat would change the label and nothing else — honest read-only beats a
  * control that lies.
  */
-export function pickerMode({ hasMessages = false, unknown = false } = {}) {
+export function pickerMode({ hasMessages = false, promptAttempted = false, unknown = false } = {}) {
+  if (promptAttempted === true || hasMessages === true) return 'read';
   if (unknown === true) return 'edit';
-  return hasMessages === true ? 'read' : 'edit';
+  return 'edit';
+}
+
+/**
+ * Keep an explicit null session choice instead of falling back to the preset.
+ * The empty string is the controlled <select> value for that explicit choice.
+ */
+export function sessionChoice(session, key, fallback = null) {
+  if (session !== null && typeof session === 'object' && Object.prototype.hasOwnProperty.call(session, key)) {
+    return session[key] ?? '';
+  }
+  return fallback ?? '';
 }
