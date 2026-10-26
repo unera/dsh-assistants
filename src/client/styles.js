@@ -52,6 +52,9 @@ export const CSS = `
 .da-persona-toolbar__row { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 4px; }
 .da-persona-toolbar__row--list { display: flex; flex-direction: column; min-width: 0; }
 .da-persona-toolbar__row--save { align-items: flex-start; }
+.da-role-preset-control { align-items: center; display: inline-flex; gap: 4px; }
+.da-role-preset-control__icon { align-items: center; display: inline-flex; font-size: 16px; justify-content: center; line-height: 1; }
+.da-role-preset-control .da-role-presets { min-width: 150px; }
 .da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
 .da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 0 0 10px 10px; border-top: none; display: flex; flex-direction: column; min-height: 96px; max-height: 150px; overflow: auto; width: 100%; }
 .da-list__empty { padding: 8px; }

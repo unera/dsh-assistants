@@ -53,4 +53,6 @@ test('persona toolbar has four rows and top-aligned save', () => {
   assert.match(page, /da-persona-toolbar__row--files/);
   assert.match(page, /da-persona-toolbar__row--save/);
   assert.match(styles, /\.da-persona-toolbar__row--save \{ align-items: flex-start;/);
+  assert.match(page, /da-role-preset-control__icon/);
+  assert.doesNotMatch(page, /iconButton\('↺', t\('common\.restore'/);
 });

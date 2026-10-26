@@ -730,20 +730,24 @@ export function PersonaScreen(props) {
         'div',
         { className: 'da-persona-toolbar__row da-persona-toolbar__row--primary' },
         iconButton('+', t('common.add'), add),
-        iconButton('↺', t('common.restore'), restore, { disabled: current === null || template === null }),
         h(
-          'select',
-          {
-            className: 'da-input da-role-presets',
-            value: '',
-            'aria-label': t('persona.rolePreset'),
-            onChange: (event) => {
-              applyRolePreset(event.target.value);
-              event.target.value = '';
-            }
-          },
-          h('option', { value: '' }, t('persona.rolePreset')),
-          ...rolePresets(uiLanguage(t)).map((preset) => h('option', { key: preset.key, value: preset.key }, preset.name))
+          'label',
+          { className: 'da-role-preset-control', title: t('persona.rolePreset') },
+          h('span', { className: 'da-role-preset-control__icon', 'aria-hidden': 'true' }, '☷'),
+          h(
+            'select',
+            {
+              className: 'da-input da-role-presets',
+              value: '',
+              'aria-label': t('persona.rolePreset'),
+              onChange: (event) => {
+                applyRolePreset(event.target.value);
+                event.target.value = '';
+              }
+            },
+            h('option', { value: '' }, t('persona.rolePreset')),
+            ...rolePresets(uiLanguage(t)).map((preset) => h('option', { key: preset.key, value: preset.key }, preset.name))
+          )
         ),
         iconButton('✕', t('common.remove'), remove, { disabled: current === null })
       ),
