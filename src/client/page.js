@@ -2,7 +2,7 @@
 //
 // Assistants and virtual users share one screen shape — a list with the six buttons
 // on top, the form of the selected entry below — because they differ only in which
-// fields they carry. Rules and sessions are lists.
+// fields they carry. Rules are lists.
 //
 // Nothing here talks to the host directly: every save goes through `submit`, which
 // sends just the slice this screen owns.
@@ -32,7 +32,44 @@ const field = (label, control) => h('label', { className: 'da-field' }, h('span'
 const input = (props) => h('input', { className: 'da-input', ...props });
 const area = (props) => h('textarea', { className: 'da-area', rows: 4, ...props });
 const iconButton = (glyph, title, onClick, extra = {}) =>
-  h('button', { type: 'button', className: 'da-button da-button--icon', title, onClick, ...extra }, glyph);
+  h(
+    'button',
+    { type: 'button', className: 'da-button da-button--icon', title, 'aria-label': title, onClick, ...extra },
+    glyph
+  );
+
+/** The import/export glyph, the same drawing dsh-agent-profiles uses. */
+function PageArrow({ direction = 'in' }) {
+  const out = direction === 'out';
+  return h(
+    'svg',
+    {
+      className: 'da-glyph',
+      viewBox: '0 0 16 16',
+      width: 14,
+      height: 14,
+      focusable: 'false',
+      'aria-hidden': 'true'
+    },
+    h('path', {
+      d: 'M4 2.4 H8.9 L11.6 5.1 V11.9 A1.3 1.3 0 0 1 10.3 13.2 H4 A1.3 1.3 0 0 1 2.7 11.9 V3.7 A1.3 1.3 0 0 1 4 2.4 Z',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '1.1',
+      'stroke-linejoin': 'round'
+    }),
+    h('path', {
+      d: out
+        ? 'M7.4 7.9 L12.6 2.7 M12.6 2.7 L12.6 5.6 M12.6 2.7 L9.7 2.7'
+        : 'M12.6 2.7 L7.4 7.9 M7.4 7.9 L7.4 5 M7.4 7.9 L10.3 7.9',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '1.3',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round'
+    })
+  );
+}
 
 /** Download a JSON file from the browser; no host round trip. */
 function downloadJson(filename, data) {
@@ -91,7 +128,7 @@ function Toolbar({ t, onSave, status }) {
  * @param {object} props `{t, list, template, onChange, onExport, onImport}`
  */
 function PersonaScreen(props) {
-  const { t, list, template, onChange, onExport, onImport, isUserScreen = false } = props;
+  const { t, list, template, onChange, onExport, onImport, isUserScreen = false, title = '' } = props;
   const [selected, setSelected] = useState(0);
   const fileInput = useRef(null);
   const current = list[selected] ?? null;
@@ -135,21 +172,65 @@ function PersonaScreen(props) {
     onChange(list.map((entry, at) => (at === selected ? restoreFromTemplate(entry, template) : entry)));
   };
 
+  const move = (delta) => {
+    if (current === null) return;
+    const to = selected + delta;
+    if (to < 0 || to >= list.length) return;
+    onChange(moveItem(list, selected, to));
+    setSelected(to);
+  };
+
   return h(
     'section',
     { className: 'da-section' },
     h(
       'div',
-      { className: 'da-list' },
+      { className: 'da-columns' },
+      // Left: the four verbs that act on the set.
       h(
         'div',
-        { className: 'da-list__tools' },
-        iconButton('＋', t('common.add'), add),
-        iconButton('🗑', t('common.remove'), remove, { disabled: current === null }),
+        { className: 'da-col da-col--tools' },
+        iconButton('+', t('common.add'), add),
         iconButton('⧉', t('common.duplicate'), duplicate, { disabled: current === null }),
-        iconButton('↺', t('common.restore'), restore, { disabled: current === null }),
-        iconButton('↓', t('common.export'), onExport),
-        iconButton('↑', t('common.import'), () => fileInput.current?.click()),
+        iconButton('✕', t('common.remove'), remove, { disabled: current === null }),
+        iconButton('↺', t('common.restore'), restore, { disabled: current === null })
+      ),
+      // Middle: the heading glued to its list, no gap between them.
+      h(
+        'div',
+        { className: 'da-col da-col--main' },
+        h('h2', { className: 'da-list__title' }, title),
+        h(
+          'div',
+          { className: 'da-list' },
+          list.length === 0
+            ? h('span', { className: 'da-hint da-list__empty' }, t('common.empty'))
+            : list.map((entry, index) =>
+                h(
+                  'button',
+                  {
+                    key: entry.id,
+                    type: 'button',
+                    className: `da-item${index === selected ? ' da-item--active' : ''}`,
+                    onClick: () => setSelected(index),
+                    title: entry.id
+                  },
+                  h('span', { className: 'da-item__icon' }, entry.icon ?? ''),
+                  h('span', { className: 'da-item__name' }, entry.name || entry.id)
+                )
+              )
+        )
+      ),
+      // Right: order and the two file operations.
+      h(
+        'div',
+        { className: 'da-col da-col--tools' },
+        iconButton('↑', t('common.up'), () => move(-1), { disabled: current === null || selected === 0 }),
+        iconButton('↓', t('common.down'), () => move(1), {
+          disabled: current === null || selected === list.length - 1
+        }),
+        iconButton(h(PageArrow, { direction: 'in' }), t('common.import'), () => fileInput.current?.click()),
+        iconButton(h(PageArrow, { direction: 'out' }), t('common.export'), onExport),
         h('input', {
           ref: fileInput,
           type: 'file',
@@ -166,26 +247,6 @@ function PersonaScreen(props) {
             }
           }
         })
-      ),
-      h(
-        'div',
-        { className: 'da-list__items' },
-        list.length === 0
-          ? h('span', { className: 'da-hint' }, t('common.empty'))
-          : list.map((entry, index) =>
-              h(
-                'button',
-                {
-                  key: entry.id,
-                  type: 'button',
-                  className: `da-item${index === selected ? ' da-item--active' : ''}`,
-                  onClick: () => setSelected(index),
-                  title: entry.id
-                },
-                h('span', { className: 'da-item__icon' }, entry.icon ?? ''),
-                h('span', { className: 'da-item__name' }, entry.name || entry.id)
-              )
-            )
       )
     ),
     current === null
@@ -197,12 +258,11 @@ function PersonaScreen(props) {
             'div',
             { className: 'da-grid' },
             field(t('persona.name'), input({ value: current.name ?? '', onChange: (e) => patch({ name: e.target.value }) })),
-            field(t('persona.icon'), input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) })),
-            field(t('persona.id'), input({ value: current.id ?? '', disabled: true }))
+            // Virtual users have no icon: they are not characters, only people.
+            isUserScreen
+              ? null
+              : field(t('persona.icon'), input({ value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) }))
           ),
-          // One text field per persona: what the assistant knows about itself, or
-          // about the person it is talking to. Everything learned along the way lives
-          // in the pair memory, not here.
           field(
             t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),
             area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) })
@@ -410,8 +470,7 @@ export function AssistantsPage(props) {
     { id: 'assistants', label: translate('tabs.assistants') },
     { id: 'users', label: translate('tabs.users') },
     { id: 'rulesAssistants', label: translate('tabs.rulesAssistants') },
-    { id: 'rulesUsers', label: translate('tabs.rulesUsers') },
-    { id: 'sessions', label: translate('tabs.sessions') }
+    { id: 'rulesUsers', label: translate('tabs.rulesUsers') }
   ];
 
   const body = (() => {
@@ -423,6 +482,7 @@ export function AssistantsPage(props) {
         { className: 'da-section' },
         h(PersonaScreen, {
           t: translate,
+          title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,
           template: {
@@ -470,41 +530,7 @@ export function AssistantsPage(props) {
       );
     }
 
-    const sessions = Object.entries(data.sessions);
-    return h(
-      'section',
-      { className: 'da-section' },
-      sessions.length === 0
-        ? h('p', { className: 'da-hint' }, translate('common.empty'))
-        : h(
-            'table',
-            { className: 'da-table' },
-            h(
-              'thead',
-              null,
-              h(
-                'tr',
-                null,
-                h('th', null, translate('session.id')),
-                h('th', null, translate('session.assistant')),
-                h('th', null, translate('session.user'))
-              )
-            ),
-            h(
-              'tbody',
-              null,
-              ...sessions.map(([sessionId, value]) =>
-                h(
-                  'tr',
-                  { key: sessionId },
-                  h('td', null, h('code', null, sessionId)),
-                  h('td', null, personaLabelOf(personaById, value.assistant)),
-                  h('td', null, personaLabelOf(personaById, value.user))
-                )
-              )
-            )
-          )
-    );
+    return h('p', { className: 'da-hint' }, translate('common.empty'));
   })();
 
   return h(
@@ -514,11 +540,4 @@ export function AssistantsPage(props) {
     h(Tabs, { tabs, active: tab, onPick: setTab }),
     body
   );
-}
-
-function personaLabelOf(map, id) {
-  if (typeof id !== 'string' || id === '') return '—';
-  const entry = map.get(id);
-  if (entry === undefined) return id;
-  return entry.icon ? `${entry.icon} ${entry.name || entry.id}` : entry.name || entry.id;
 }

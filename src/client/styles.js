@@ -13,15 +13,30 @@ export const CSS = `
 .da-tab { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 999px; color: inherit; cursor: pointer; padding: 4px 12px; }
 .da-tab--active { background: rgba(127,127,127,.18); }
 .da-section { display: flex; flex-direction: column; gap: 10px; }
-.da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex-direction: column; }
-.da-list__tools { align-items: center; border-bottom: 1px solid rgba(127,127,127,.25); display: flex; gap: 2px; padding: 4px 6px; }
-.da-list__items { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; max-height: 180px; overflow: auto; }
-.da-item { align-items: center; background: transparent; border: 1px solid transparent; border-radius: 8px; color: inherit; cursor: pointer; display: flex; gap: 6px; padding: 4px 10px; }
+/* Three columns: verbs on the left, the list in the middle, order and files on
+   the right. The middle column is the one that stretches; the side columns only
+   ever hold icon buttons and stay as tall as the list. */
+.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto; }
+.da-col--tools { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
+.da-col--main { display: flex; flex-direction: column; min-width: 0; }
+.da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
+.da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 0 0 10px 10px; border-top: none; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 120px; max-height: 220px; overflow: auto; }
+.da-list__empty { padding: 8px; }
+.da-item { align-items: center; background: transparent; border: 1px solid transparent; border-radius: 8px; color: inherit; cursor: pointer; display: flex; gap: 6px; margin: 2px 4px; padding: 4px 8px; text-align: left; }
 .da-item:hover { background: rgba(127,127,127,.1); }
-.da-item--active { border-color: rgba(127,127,127,.5); background: rgba(127,127,127,.15); }
+.da-item--active { background: rgba(127,127,127,.16); border-color: rgba(127,127,127,.45); }
 .da-item__icon { font-size: 15px; }
-.da-item__name { font-size: 13px; white-space: nowrap; }
-.da-button--icon { min-width: 28px; padding: 4px 8px; }
+.da-item__name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.da-button--icon { align-items: center; display: flex; justify-content: center; min-width: 30px; padding: 6px 8px; }
+.da-glyph { display: block; }
+@media (max-width: 560px) {
+  /* On a phone the side buttons move under the list as a single row, and the
+     three-column grid becomes one column so nothing is squeezed to 20px. */
+  .da-columns { grid-template-columns: 1fr; }
+  .da-col--tools { flex-direction: row; flex-wrap: wrap; }
+  .da-col--tools:last-child { order: 2; }
+  .da-col--main { order: 1; }
+}
 .da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .da-card__head { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .da-card__head code { opacity: .6; font-size: 11px; }

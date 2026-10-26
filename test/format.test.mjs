@@ -187,3 +187,16 @@ test('the form has no regexp field any more', () => {
   assert.equal(CONDITION_FIELDS.includes('regexp'), false);
   assert.equal(CONDITION_FIELDS.includes('thread_id'), true);
 });
+
+test('order buttons move one entry and the new order is what gets saved', () => {
+  const list = [{ id: 'a-1', name: 'Первый' }, { id: 'a-2', name: 'Второй' }, { id: 'a-3', name: 'Третий' }];
+  const movedDown = moveItem(list, 0, 1);
+  assert.deepEqual(movedDown.map((entry) => entry.id), ['a-2', 'a-1', 'a-3']);
+  const movedUp = moveItem(movedDown, 2, 1);
+  assert.deepEqual(movedUp.map((entry) => entry.id), ['a-2', 'a-3', 'a-1']);
+  assert.equal(moveItem(list, 0, -1), list, 'the first entry cannot move up');
+  assert.equal(moveItem(list, 2, 3), list, 'the last entry cannot move down');
+
+  const payload = buildSavePayload({ assistants: movedUp });
+  assert.deepEqual(payload.assistants.map((entry) => entry.id), ['a-2', 'a-3', 'a-1'], 'order is preserved in the payload');
+});

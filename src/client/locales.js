@@ -13,7 +13,6 @@ export const en = {
   'tabs.users': "Virtual users",
   'tabs.rulesAssistants': "Assistant assignment",
   'tabs.rulesUsers': "User assignment",
-  'tabs.sessions': "Sessions",
   'common.save': "Save",
   'common.saving': "Saving…",
   'common.saved': "Saved",
@@ -66,12 +65,6 @@ export const en = {
   'composer.assistant': "Assistant",
   'composer.user': "User",
   'composer.hint': "Who answers in this session",
-  'session.id': "Session",
-  'session.transport': "Transport",
-  'session.assistant': "Assistant",
-  'session.user': "User",
-  'session.rule': "Rule",
-  'session.manual': "chosen by hand",
   'head.youAreTalkingTo': "talking to",
 };
 
@@ -81,7 +74,6 @@ export const ru = {
   'tabs.users': "Виртуальные пользователи",
   'tabs.rulesAssistants': "Назначение ассистентов",
   'tabs.rulesUsers': "Назначение пользователей",
-  'tabs.sessions': "Сессии",
   'common.save': "Сохранить",
   'common.saving': "Сохраняю…",
   'common.saved': "Сохранено",
@@ -134,12 +126,6 @@ export const ru = {
   'composer.assistant': "Ассистент",
   'composer.user': "Пользователь",
   'composer.hint': "Кто отвечает в этой сессии",
-  'session.id': "Сессия",
-  'session.transport': "Транспорт",
-  'session.assistant': "Ассистент",
-  'session.user': "Пользователь",
-  'session.rule': "Правило",
-  'session.manual': "выбрано вручную",
   'head.youAreTalkingTo': "говорит с",
 };
 
@@ -149,7 +135,6 @@ export const zh = {
   'tabs.users': "虚拟用户",
   'tabs.rulesAssistants': "助手分配",
   'tabs.rulesUsers': "用户分配",
-  'tabs.sessions': "会话",
   'common.save': "保存",
   'common.saving': "保存中…",
   'common.saved': "已保存",
@@ -202,12 +187,6 @@ export const zh = {
   'composer.assistant': "助手",
   'composer.user': "用户",
   'composer.hint': "此会话由谁回答",
-  'session.id': "会话",
-  'session.transport': "传输",
-  'session.assistant': "助手",
-  'session.user': "用户",
-  'session.rule': "规则",
-  'session.manual': "手动选择",
   'head.youAreTalkingTo': "正在与",
 };
 
