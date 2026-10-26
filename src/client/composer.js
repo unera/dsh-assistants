@@ -10,6 +10,52 @@ import { personaLabel, pickerMode, sessionChoice } from './format.js';
 import { getResolve, getSessionInfo, setSession } from './api.js';
 import { pickState, usePluginState } from './hooks.js';
 
+function HeroPicker({ t, kind, current, options, disabled, onChange }) {
+  const [open, setOpen] = useState(false);
+  const currentLabel = current === '' ? (t ? t('composer.none') : 'нет') : current;
+  const choose = (value) => {
+    setOpen(false);
+    onChange(value);
+  };
+  return h(
+    'div',
+    { className: 'da-hero-picker', 'data-picker-kind': kind },
+    h(
+      'button',
+      {
+        type: 'button',
+        className: 'da-hero-picker__button',
+        disabled,
+        'aria-haspopup': 'menu',
+        'aria-expanded': open ? 'true' : 'false',
+        onClick: () => setOpen((value) => !value)
+      },
+      h('span', { className: 'da-hero-picker__label' }, currentLabel),
+      h('span', { className: 'da-hero-picker__chevron', 'aria-hidden': 'true' }, '⌄')
+    ),
+    open
+      ? h(
+          'div',
+          { className: 'da-hero-picker__menu', role: 'menu' },
+          options.map((option) =>
+            h(
+              'button',
+              {
+                key: option.value || '__none',
+                type: 'button',
+                className: 'da-hero-picker__option',
+                role: 'menuitemradio',
+                'aria-checked': option.value === current ? 'true' : 'false',
+                onClick: () => choose(option.value)
+              },
+              option.label
+            )
+          )
+        )
+      : null
+  );
+}
+
 export function AssistantsPicker(props) {
   const { t } = props ?? {};
   const hostSession = props?.session ?? null;
@@ -116,41 +162,38 @@ export function AssistantsPicker(props) {
     )
   ];
 
+  const assistantOptions = optionsFor(data.assistants, assistantId).map((option) => ({
+    value: option.props.value,
+    label: option.props.children
+  }));
+  const userOptions = optionsFor(data.users, userId).map((option) => ({
+    value: option.props.value,
+    label: option.props.children
+  }));
+
   return h(
     'div',
     { className: 'da-composer', title: t ? t('composer.hint') : '' },
-    h(
-      'label',
-      { className: 'da-composer__label' },
-      mode === 'read'
-        ? h('span', { className: 'da-composer__static' }, personaLabel(chosenAssistant))
-        : h(
-            'select',
-            {
-              className: 'da-composer__select',
-              value: assistantId,
-              disabled: busy || sessionId === '',
-              onChange: (event) => apply({ assistant: event.target.value === '' ? null : event.target.value })
-            },
-            optionsFor(data.assistants, assistantId)
-          )
-    ),
-    h(
-      'label',
-      { className: 'da-composer__label' },
-      mode === 'read'
-        ? h('span', { className: 'da-composer__static' }, personaLabel(chosenUser))
-        : h(
-            'select',
-            {
-              className: 'da-composer__select',
-              value: userId,
-              disabled: busy || sessionId === '',
-              onChange: (event) => apply({ user: event.target.value === '' ? null : event.target.value })
-            },
-            optionsFor(data.users, userId)
-          )
-    ),
+    mode === 'read'
+      ? h('span', { className: 'da-composer__static' }, personaLabel(chosenAssistant) || (t ? t('composer.none') : 'нет'))
+      : h(HeroPicker, {
+          t,
+          kind: 'assistant',
+          current: assistantId,
+          options: assistantOptions,
+          disabled: busy || sessionId === '',
+          onChange: (value) => apply({ assistant: value === '' ? null : value })
+        }),
+    mode === 'read'
+      ? h('span', { className: 'da-composer__static' }, personaLabel(chosenUser) || (t ? t('composer.none') : 'нет'))
+      : h(HeroPicker, {
+          t,
+          kind: 'user',
+          current: userId,
+          options: userOptions,
+          disabled: busy || sessionId === '',
+          onChange: (value) => apply({ user: value === '' ? null : value })
+        }),
     error === null ? null : h('span', { className: 'da-composer__error' }, error)
   );
 }

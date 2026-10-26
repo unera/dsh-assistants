@@ -150,6 +150,13 @@ test('the built bundle prefers the host hero options row', () => {
   assert.equal(picker.order, 100, 'pickers sort after host hero controls');
 });
 
+test('picker controls use the host-compatible menu button pattern', () => {
+  assert.match(code, /da-hero-picker__button/);
+  assert.match(code, /aria-haspopup.*menu/);
+  assert.match(code, /menuitemradio/);
+  assert.match(code, /conversation\.hero\.options/);
+});
+
 test('an official chat node that is not there is one warning, not a failure', () => {
   const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
   const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'], officialKeys: [] });

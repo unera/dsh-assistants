@@ -5,10 +5,16 @@ export const CSS = `
 /* One row with even gaps: fixed label width, equal select widths and heights, and a
    little air between the row and the composer itself. */
 .da-composer { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin: 0 0 8px; position: relative; top: 2px; }
-.da-composer__label { align-items: center; display: flex; gap: 6px; opacity: .85; }
-/* Label and select sit tight; the label's left edge lines up with the input field. */
-.da-composer__label > span { flex: 0 0 auto; margin-right: 0; }
-.da-composer__select { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 6px; box-sizing: border-box; color: inherit; font: inherit; height: 26px; min-width: 150px; padding: 2px 6px; }
+/* Hero options use compact host-style menu buttons, not native form controls. */
+.da-hero-picker { position: relative; }
+.da-hero-picker__button { align-items: center; background: transparent; border: 0; border-radius: 6px; color: inherit; cursor: pointer; display: inline-flex; font: inherit; gap: 6px; height: 28px; line-height: 1; padding: 4px 7px; white-space: nowrap; }
+.da-hero-picker__button:hover:not(:disabled), .da-hero-picker__button[aria-expanded="true"] { background: rgba(127,127,127,.12); }
+.da-hero-picker__button:disabled { cursor: default; opacity: .5; }
+.da-hero-picker__label { overflow: hidden; text-overflow: ellipsis; }
+.da-hero-picker__chevron { font-size: 14px; line-height: 1; opacity: .75; }
+.da-hero-picker__menu { background: var(--dsw-alias-bg-layer-2, #242424); border: 1px solid rgba(127,127,127,.35); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.28); display: flex; flex-direction: column; gap: 2px; left: 0; min-width: 150px; padding: 4px; position: absolute; top: calc(100% + 3px); z-index: 20; }
+.da-hero-picker__option { background: transparent; border: 0; border-radius: 5px; color: inherit; cursor: pointer; font: inherit; padding: 6px 8px; text-align: left; white-space: nowrap; }
+.da-hero-picker__option:hover, .da-hero-picker__option[aria-checked="true"] { background: rgba(127,127,127,.16); }
 @media (max-width: 560px) {
   .da-composer { align-items: stretch; flex-direction: column; }
   .da-composer__label > span { min-width: 0; }
