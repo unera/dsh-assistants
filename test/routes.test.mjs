@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createRoutes } from '../lib/routes.mjs';
+import { createResolver } from '../lib/resolve.mjs';
+import { createIdentityResolver } from '../lib/identity.mjs';
+import * as memory from '../lib/memory.mjs';
+import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
+
+function harness({ imTable = {}, state = stateWith() } = {}) {
+  const { home, store, log } = storeWith(state);
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm(imTable) });
+  const resolver = createResolver({ store, identity, log });
+  const routes = createRoutes({ store, resolver, memory, log });
+  return { home, store, resolver, identity, routes, log };
+}
+
+/** Minimal IncomingMessage/ServerResponse pair for the handler. */
+async function call(handler, method, url, body = null) {
+  const chunks = body === null ? [] : [Buffer.from(JSON.stringify(body))];
+  const request = {
+    method,
+    url,
+    async *[Symbol.asyncIterator]() {
+      for (const chunk of chunks) yield chunk;
+    }
+  };
+  const captured = { status: 0, headers: null, body: '' };
+  const response = {
+    writeHead(status, headers) {
+      captured.status = status;
+      captured.headers = headers;
+    },
+    end(text) {
+      captured.body = text;
+    }
+  };
+  await handler(request, response);
+  let parsed = null;
+  try {
+    parsed = JSON.parse(captured.body);
+  } catch {
+    parsed = null;
+  }
+  return { ...captured, json: parsed };
+}
+
+test('GET /__as/state returns personas, rules and memory', async () => {
+  const { routes, store } = harness();
+  store.addMemory('au:a-kesha:u-unera', 'факт');
+  const answer = await call(routes.handler, 'GET', '/__as/state');
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.ok, true);
+  assert.equal(answer.json.assistants.length, 2);
+  assert.equal(answer.json.users.length, 2);
+  assert.equal(answer.json.memory['au:a-kesha:u-unera'].length, 1);
+  assert.equal(answer.json.defaults.assistant, 'a-kesha');
+});
+
+test('POST /__as/save applies personas and rules and reports problems', async () => {
+  const { routes, store, resolver } = harness();
+  const answer = await call(routes.handler, 'POST', '/__as/save', {
+    assistants: [{ id: 'a-go', name: 'Гоша', prompt: 'Ты Гоша.' }],
+    defaults: { assistant: 'a-go', user: 'u-unera' }
+  });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(answer.json.saved, ['assistants', 'defaults']);
+  assert.equal(store.state.assistants.length, 1);
+  const resolved = resolver.forSession('session-x');
+  assert.equal(resolved.assistant.id, 'a-go');
+});
+
+test('POST /__as/save rejects an empty body and a bad persona does not crash the route', async () => {
+  const { routes, store } = harness();
+  const empty = await call(routes.handler, 'POST', '/__as/save', {});
+  assert.equal(empty.status, 400);
+  const bad = await call(routes.handler, 'POST', '/__as/save', { assistants: [{ id: 'bad id!' }] });
+  assert.equal(bad.status, 200);
+  assert.equal(store.state.assistants.length, 0, 'the bad persona was skipped');
+  assert.match(bad.json.problems.join('; '), /is not a valid id/);
+});
+
+test('POST /__as/session sets and clears a manual override', async () => {
+  const { routes, store, resolver } = harness();
+  const set = await call(routes.handler, 'POST', '/__as/session', { session: 'session-1', assistant: 'a-ada' });
+  assert.equal(set.status, 200);
+  assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada' });
+  assert.equal(resolver.forSession('session-1').assistant.id, 'a-ada');
+  const cleared = await call(routes.handler, 'POST', '/__as/session', { session: 'session-1', assistant: null });
+  assert.equal(cleared.status, 200);
+  assert.equal(store.state.sessions['session-1'], undefined);
+  const missing = await call(routes.handler, 'POST', '/__as/session', {});
+  assert.equal(missing.status, 400);
+});
+
+test('POST /__as/memory adds and deletes a row for the session pair', async () => {
+  const { routes, store } = harness();
+  const added = await call(routes.handler, 'POST', '/__as/memory', { session: 'session-1', text: 'любит краткость' });
+  assert.equal(added.status, 200);
+  assert.equal(added.json.key, 'au:a-kesha:u-unera');
+  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 1);
+
+  const removed = await call(routes.handler, 'POST', '/__as/memory', {
+    session: 'session-1',
+    action: 'delete',
+    id: added.json.id
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 0);
+
+  const noPair = await call(routes.handler, 'POST', '/__as/memory', { text: 'x' });
+  assert.equal(noPair.status, 400);
+});
+
+test('GET /__as/diag explains one session', async () => {
+  const { routes } = harness({
+    imTable: {
+      'session-im': { channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1:64', senderId: '777' }
+    }
+  });
+  const answer = await call(routes.handler, 'GET', '/__as/diag?session=session-im');
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.session.transport, 'im:telegram');
+  assert.equal(answer.json.session.assistant.id, 'a-kesha');
+  assert.equal(answer.json.session.user.id, 'u-marish', 'sender rule wins over the bot rule');
+  assert.equal(answer.json.session.userRule.ruleIndex, 1);
+});
+
+test('an unknown route is a 404 with a readable message', async () => {
+  const { routes } = harness();
+  const answer = await call(routes.handler, 'GET', '/__as/nope');
+  assert.equal(answer.status, 404);
+  assert.match(answer.json.error, /no route/);
+});

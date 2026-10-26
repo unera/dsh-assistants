@@ -1,0 +1,16 @@
+# Bundle layer for dsh-assistants.
+#
+# Installing the package mounts this row, so the plugin shows up in the settings
+# plugin list and can be switched off or removed like any other.
+#
+# There is deliberately no content here: assistants, virtual users, their prompts
+# and the matching rules are things a person edits in the card, they must apply
+# without a restart, and they live in `storages/dsh-assistants.json`. On the first
+# boot this plugin copies the `defaults.json` shipped with the package into that
+# file; from then on the file is the truth, and an empty list of rules is a
+# deliberate "no rules" rather than an invitation to re-read this patch.
+- insert:
+    - id: dsh-assistants
+      name: '@dr-co/dsh-assistants'
+      config:
+        promptLimit: 6000

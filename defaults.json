@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "assistants": [],
+  "users": [],
+  "rules": {
+    "assistants": [],
+    "users": []
+  },
+  "defaults": {
+    "assistant": null,
+    "user": null
+  },
+  "sessions": {},
+  "memory": {}
+}

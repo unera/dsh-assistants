@@ -1,0 +1,341 @@
+// @dr-co/dsh-assistants — host part.
+//
+// What this plugin owns:
+//   • two persona lists (assistants and virtual users) and the rules that bind a
+//     session to one of each;
+//   • the single prompt section built from those two personas and the pair memory;
+//   • pair memory itself, with one tool for the model and a small HTTP surface;
+//   • the virtual user's access mode, applied to the session before the first step.
+//
+// What it deliberately does not own: the agent preset (fixed at session creation by
+// the session's creator) and the runtime wiring (tools, compaction, delegation) —
+// those belong to presets and to the host.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { createStore } from './lib/store.mjs';
+import { createIdentityResolver } from './lib/identity.mjs';
+import { createResolver } from './lib/resolve.mjs';
+import { createPermissionApplier } from './lib/permission.mjs';
+import { createRoutes } from './lib/routes.mjs';
+import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
+import * as memory from './lib/memory.mjs';
+
+export const name = 'dsh-assistants';
+
+/** No hard dependencies: every host service is looked up lazily and is optional. */
+export const inject = [];
+
+export const SECTION_NAME = 'dsh-assistants:personas';
+export const SECTION_ORDER = 120;
+export const TOOL_NAME = 'memory_save';
+
+const PACKAGE_DEFAULTS = new URL('./defaults.json', import.meta.url);
+
+/** Where the store lives: `$DSH_HOME/storages/dsh-assistants.json`. */
+export function resolveHome(env = process.env) {
+  const fromEnv = env.DSH_HOME;
+  if (typeof fromEnv === 'string' && fromEnv !== '') return path.resolve(fromEnv);
+  return path.join(os.homedir(), '.dsh');
+}
+
+const asPositiveInt = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
+};
+
+/** Configuration, validated permissively: a typo must not stop the plugin. */
+export function normalizeConfig(raw = {}, env = process.env) {
+  const value = raw !== null && typeof raw === 'object' ? raw : {};
+  const home = typeof value.home === 'string' && value.home !== '' ? path.resolve(value.home) : resolveHome(env);
+  return {
+    home,
+    promptLimit: asPositiveInt(value.promptLimit, DEFAULT_LIMIT),
+    storeFile: typeof value.storeFile === 'string' && value.storeFile !== ''
+      ? path.resolve(value.storeFile)
+      : path.join(home, 'storages', 'dsh-assistants.json')
+  };
+}
+
+const sessionIdOf = (agent) => {
+  try {
+    const id = agent?.id ?? agent?.session?.id;
+    return typeof id === 'string' && id !== '' ? id : null;
+  } catch {
+    return null;
+  }
+};
+
+const parentIdOf = (agent) => {
+  try {
+    const parent = agent?.session?.parentSession ?? agent?.parentSession ?? null;
+    return typeof parent === 'string' && parent !== '' ? parent : null;
+  } catch {
+    return null;
+  }
+};
+
+const depthOf = (agent) => {
+  try {
+    const depth = agent?.session?.delegationDepth ?? agent?.delegationDepth ?? 0;
+    return Number.isFinite(depth) ? Number(depth) : 0;
+  } catch {
+    return 0;
+  }
+};
+
+/**
+ * Build the plugin without mounting it.
+ *
+ * `deps` exists for tests: `store`, `identity`, `permission`, `log`.
+ */
+export function createPlugin(config = {}, deps = {}) {
+  const settings = normalizeConfig(config, deps.env ?? process.env);
+  const log = deps.log ?? null;
+  const store = deps.store ?? createStore({
+    file: settings.storeFile,
+    defaultsFile: fileURLToPath(PACKAGE_DEFAULTS),
+    log
+  });
+  const identity = deps.identity ?? createIdentityResolver({ home: settings.home, log });
+  const resolver = createResolver({ store, identity, log });
+  const permission = deps.permission ?? createPermissionApplier({ log });
+  const routes = createRoutes({ store, resolver, memory, log });
+
+  /** Parent pair of a subagent session, or null. */
+  function parentResolvedOf(agent) {
+    const parentId = parentIdOf(agent);
+    if (parentId === null) return null;
+    return resolver.forSession(parentId);
+  }
+
+  /** The prompt text for one session id. Pure read; never throws. */
+  function promptFor(sessionId, agent = null) {
+    const resolved = resolver.forSession(sessionId);
+    const memories = memory.memoriesFor({ store, resolved, parent: parentResolvedOf(agent) });
+    return renderPrompt({
+      assistant: resolved.assistant,
+      user: resolved.user,
+      aboutUser: memories.aboutUser,
+      forUser: memories.forUser,
+      parentAboutUser: memories.parentAboutUser,
+      parentForUser: memories.parentForUser,
+      limit: settings.promptLimit
+    });
+  }
+
+  /** Apply the virtual user's access mode to a session, once it is known. */
+  function applyPermission(sessionId) {
+    const resolved = resolver.forSession(sessionId);
+    const outcome = permission.apply(sessionId, resolved.user?.permission ?? null);
+    if (outcome.result === 'applied' || outcome.result === 'error') {
+      log?.info?.(
+        `[dsh-assistants] session=${sessionId} permission=${resolved.user?.permission ?? '-'} result=${outcome.result}` +
+          (outcome.reason ? ` reason=${outcome.reason}` : '')
+      );
+    }
+    return outcome;
+  }
+
+  /** The model-facing tool: append one line to one of the two pair buckets. */
+  function memoryToolDefinition() {
+    return {
+      name: TOOL_NAME,
+      description:
+        'Remember one durable fact for this assistant × user pair. ' +
+        'target=about-user (default) stores something about the person you talk to; ' +
+        'target=for-this-user stores how this person wants you to answer. ' +
+        'Never use it for facts about yourself — your own persona is edited by the human in settings. ' +
+        'Subagents cannot write memory.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          text: { type: 'string', description: 'The fact, one line, no preamble' },
+          target: {
+            type: 'string',
+            enum: [...memory.MEMORY_TARGETS],
+            description: 'about-user = about the person; for-this-user = how to answer this person'
+          }
+        },
+        required: ['text']
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            key: { type: 'string' },
+            id: { type: 'string' },
+            error: { type: 'string' }
+          }
+        },
+        render: (_args, value) => [
+          { type: 'text', text: value?.ok === true ? `remembered (${value.key})` : `not saved: ${value?.error ?? 'unknown'}` }
+        ]
+      },
+      async execute(args, exec) {
+        const agent = exec?.agent ?? null;
+        if (depthOf(agent) > 0 || parentIdOf(agent) !== null) {
+          return { ok: false, error: 'subagents cannot write memory: only the main session does' };
+        }
+        const sessionId = sessionIdOf(agent);
+        if (sessionId === null) return { ok: false, error: 'no session on this call' };
+        const resolved = resolver.forSession(sessionId);
+        if (resolved.assistant === null || resolved.user === null) {
+          return { ok: false, error: 'this session has no assistant or no user assigned, so there is no pair to remember for' };
+        }
+        const kind = memory.kindOfTarget(args?.target);
+        if (kind === null) return { ok: false, error: 'target must be about-user or for-this-user' };
+        const keys = memory.pairKeys(resolved.assistant.id, resolved.user.id);
+        const key = kind === 'ua' ? keys.forUser : keys.about;
+        const added = store.addMemory(key, args?.text);
+        if (added.ok !== true) return { ok: false, error: added.error ?? 'not saved' };
+        resolver.invalidate(sessionId);
+        return { ok: true, key, id: added.id };
+      }
+    };
+  }
+
+  const plugin = {
+    name,
+    settings,
+    store,
+    identity,
+    resolver,
+    permission,
+    routes,
+    promptFor,
+    applyPermission,
+    memoryToolDefinition,
+
+    /** Wire everything into the host. */
+    mount(ctx) {
+      const disposals = [];
+      const systemPrompt = typeof ctx?.get === 'function' ? ctx.get('systemPrompt') ?? null : null;
+
+      if (systemPrompt !== null && typeof systemPrompt.section === 'function') {
+        const dispose = systemPrompt.section({
+          name: SECTION_NAME,
+          order: SECTION_ORDER,
+          text: (context) => {
+            const sessionId = sessionIdOf(context?.agent);
+            if (sessionId === null) return '';
+            const rendered = promptFor(sessionId, context?.agent);
+            if (rendered.droppedSections.length > 0) {
+              log?.warn?.(
+                `[dsh-assistants] session=${sessionId} prompt over ${settings.promptLimit} chars, dropped: ${rendered.droppedSections.join(', ')}`
+              );
+            }
+            return rendered.text;
+          }
+        });
+        disposals.push(() => {
+          try {
+            dispose?.();
+          } catch {
+            // already disposed
+          }
+        });
+      } else {
+        log?.warn?.('[dsh-assistants] no systemPrompt service: the persona section is not rendered on this host');
+      }
+
+      // Session created: warm the identity up and pin the access mode before the
+      // first step, so the very first reply already runs under the right persona.
+      if (typeof ctx?.on === 'function') {
+        ctx.on('agent/created', ({ agent } = {}) => {
+          const sessionId = sessionIdOf(agent);
+          if (sessionId === null) return;
+          try {
+            identity.prefetch(sessionId);
+            resolver.invalidate(sessionId);
+            applyPermission(sessionId);
+          } catch (error) {
+            log?.warn?.(`[dsh-assistants] agent/created handling failed: ${error.message}`);
+          }
+        });
+        ctx.on('session/disposed', (session) => {
+          const sessionId = sessionIdOf(session);
+          if (sessionId !== null) {
+            resolver.invalidate(sessionId);
+            identity.forget(sessionId);
+          }
+        });
+      }
+
+      // Store changes apply immediately: drop the resolution cache.
+      disposals.push(store.onChange(() => resolver.invalidate()));
+
+      // The access mode belongs to the user persona; when the store changes, sessions
+      // that already exist keep their mode (a person may have chosen it deliberately).
+      disposals.push(() => resolver.invalidate());
+
+      // The model-facing tool.
+      const toolsService = typeof ctx?.get === 'function' ? ctx.get('tools') ?? null : null;
+      if (toolsService !== null && typeof toolsService.register === 'function') {
+        try {
+          const tool = memoryToolDefinition();
+          const unregister = toolsService.register(tool);
+          disposals.push(() => {
+            try {
+              unregister?.();
+            } catch {
+              // already unregistered
+            }
+          });
+        } catch (error) {
+          log?.warn?.(`[dsh-assistants] cannot register ${TOOL_NAME}: ${error.message}`);
+        }
+      } else {
+        log?.warn?.(`[dsh-assistants] no tools service: ${TOOL_NAME} is not available, memory stays readable over HTTP`);
+      }
+
+      // The HTTP surface (the card will use it later).
+      const server = typeof ctx?.get === 'function' ? ctx.get('webServer') ?? null : null;
+      if (server !== null && typeof server.register === 'function') {
+        const unregister = server.register({ kind: 'prefix', path: routes.prefix, handler: routes.handler });
+        disposals.push(() => {
+          try {
+            unregister?.();
+          } catch {
+            // already unregistered
+          }
+        });
+      } else {
+        log?.debug?.('[dsh-assistants] no webServer service: the HTTP routes are not served on this host');
+      }
+
+      return () => {
+        for (const dispose of disposals.reverse()) {
+          try {
+            dispose();
+          } catch {
+            // keep tearing down
+          }
+        }
+        store.stop();
+        identity.stop();
+      };
+    },
+
+    /** Detach watchers (tests, profile reload). */
+    stop() {
+      store.stop();
+      identity.stop();
+    }
+  };
+
+  return plugin;
+}
+
+/** Cordis entry point. */
+export function apply(ctx, config = {}) {
+  return createPlugin(config).mount(ctx);
+}
+
+export default Object.freeze({ name, inject, apply, createPlugin, normalizeConfig });
