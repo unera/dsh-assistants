@@ -2,9 +2,17 @@
 // it away again; every class is prefixed `da-` to stay out of the host's way.
 
 export const CSS = `
-.da-composer { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.da-composer__label { display: flex; align-items: center; gap: 4px; opacity: .85; }
-.da-composer__select { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 6px; color: inherit; font: inherit; padding: 2px 4px; }
+/* One row with even gaps: fixed label width, equal select widths and heights, and a
+   little air between the row and the composer itself. */
+.da-composer { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin: 6px 0 8px; }
+.da-composer__label { align-items: center; display: flex; gap: 6px; opacity: .85; }
+.da-composer__label > span { flex: 0 0 auto; min-width: 84px; }
+.da-composer__select { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 6px; box-sizing: border-box; color: inherit; font: inherit; height: 26px; min-width: 150px; padding: 2px 6px; }
+@media (max-width: 560px) {
+  .da-composer { align-items: stretch; flex-direction: column; }
+  .da-composer__label > span { min-width: 0; }
+  .da-composer__select { width: 100%; }
+}
 .da-composer__error { color: #e05252; }
 /* Read-only mode: the same two values as plain labels, no control to click. */
 .da-composer__static { font-size: 12px; opacity: .85; }

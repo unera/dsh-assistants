@@ -538,3 +538,34 @@ test('our section renders the same with and without another persona plugin', () 
   assert.match(text, /Твоё имя — Кеша/, 'the name comes from our own field');
   assert.match(text, /свой текст/);
 });
+
+test('a context whose agent id differs from the session key still renders its persona', () => {
+  const { home, store } = storeWith(
+    stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-kesha' }], users: [{ transport: 'web', assign: 'u-unera' }] } })
+  );
+  store.setSession('session-abc', { assistant: 'a-ada', user: 'u-marish', source: 'picker' });
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+
+  // `agent-…` is not a session key; the session id lives one level down.
+  const rendered = plugin.promptFor('agent-x', { id: 'agent-x', session: { id: 'session-abc' } });
+  assert.match(rendered.text, /Твоё имя — Ада/, 'the binding was found through the session id');
+  assert.match(rendered.text, /Имя — Мариш/);
+});
+
+test('without any binding the rules fill the section instead of leaving it empty', () => {
+  const { home, store } = storeWith(
+    stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-kesha' }], users: [{ transport: 'web', assign: 'u-unera' }] } })
+  );
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const rendered = plugin.promptFor('agent-unknown', { id: 'agent-unknown', session: { id: 'session-unknown' } });
+  assert.match(rendered.text, /Твоё имя — Кеша/);
+  assert.match(rendered.text, /Имя — UNera/);
+});
+
+test('a session-<uuid> binding is found when the agent carries the bare uuid', () => {
+  const { home, store } = storeWith(stateWith());
+  store.setSession('session-1234', { assistant: 'a-ada', user: 'u-marish', source: 'manual' });
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const rendered = plugin.promptFor('1234', { id: '1234' });
+  assert.match(rendered.text, /Твоё имя — Ада/);
+});

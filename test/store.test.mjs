@@ -82,11 +82,13 @@ test('per-session override is written, merged and cleared', () => {
   fs.writeFileSync(file, JSON.stringify(stateWith()));
   const store = createStore({ file });
   store.setSession('session-1', { assistant: 'a-ada' });
-  assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada' });
+  // A binding always records where it came from; `manual` is the default for a write
+  // that does not say otherwise.
+  assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada', source: 'manual' });
   store.setSession('session-1', { user: 'u-marish' });
-  assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada', user: 'u-marish' });
+  assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada', user: 'u-marish', source: 'manual' });
   store.setSession('session-1', { assistant: null });
-  assert.deepEqual(store.state.sessions['session-1'], { user: 'u-marish' });
+  assert.deepEqual(store.state.sessions['session-1'], { user: 'u-marish', source: 'manual' });
   store.setSession('session-1', null);
   assert.equal(store.state.sessions['session-1'], undefined);
   store.stop();

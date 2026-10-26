@@ -24,6 +24,8 @@ import { createRoutes } from './lib/routes.mjs';
 import { createBotDirectory } from './lib/bots.mjs';
 import { createSummariser } from './lib/summary.mjs';
 import { probeServices } from './lib/services.mjs';
+import { resolveAxis as rulesResolve } from './lib/rules.mjs';
+import { findById } from './lib/model.mjs';
 import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
@@ -69,14 +71,32 @@ export function normalizeConfig(raw = {}, env = process.env) {
   };
 }
 
-const sessionIdOf = (agent) => {
+/** Every id a context may carry for its session, in the order worth trying. */
+const sessionCandidatesOf = (agent, extra = null) => {
+  const keys = [];
+  const push = (value) => {
+    if (typeof value === 'string' && value !== '' && !keys.includes(value)) keys.push(value);
+  };
   try {
-    const id = agent?.id ?? agent?.session?.id;
-    return typeof id === 'string' && id !== '' ? id : null;
+    push(agent?.session?.id);
+    push(agent?.id);
+    push(agent?.sessionId);
+    push(agent?.session?.sessionId);
+    push(extra?.sessionId);
+    push(extra?.session?.id);
   } catch {
-    return null;
+    // a getter that throws just yields fewer candidates
   }
+  // `session-<uuid>` and `<uuid>` are the same conversation under two spellings.
+  for (const key of [...keys]) {
+    const match = /^session-(.+)$/.exec(key);
+    if (match !== null) push(match[1]);
+    else push(`session-${key}`);
+  }
+  return keys;
 };
+
+const sessionIdOf = (agent) => sessionCandidatesOf(agent)[0] ?? null;
 
 const parentIdOf = (agent) => {
   try {
@@ -153,6 +173,10 @@ export function createPlugin(config = {}, deps = {}) {
   // The live host context, filled in by `mount`. Everything that resolves a host
   // service reads it through here, so a value captured too early cannot go stale.
   const hostCtx = { current: null };
+  // Services provided by other plugins, filled in by `mount`'s `ctx.inject` handlers.
+  // Declared here, not inside `mount`: the routes and the summariser are built first
+  // and read it through closures — that is what `captured is not defined` was.
+  const captured = { dshIm: null, permissionPresets: null, sessions: null, llm: null, agentDefaultModel: null };
   // Created here, not in `mount`: the routes are built before `mount` runs, and a
   // summariser that appears later is a summariser the route never sees. The service
   // lookups inside it go through `hostCtx`, which `mount` fills in.
@@ -184,6 +208,8 @@ export function createPlugin(config = {}, deps = {}) {
     bots: () => bots,
     fullPrompt: () => fullPrompt,
     sessionsOf: () => captured.sessions,
+    promptFn: (sessionId, agent) => promptFor(sessionId, agent),
+    lastRenderOf: () => lastRender.current,
     summariser,
     fullPrompt,
     services: () => (hostCtx.current === null ? null : probeServices(hostCtx.current))
@@ -235,10 +261,94 @@ export function createPlugin(config = {}, deps = {}) {
   }
 
   /** The prompt text for one session id. Pure read; never throws. */
+  /** Last render, so `/__as/diag` and `/__as/prompt` can show what the model got. */
+  const lastRender = { current: null };
+
+  /**
+   * Session keys a context may be bound under.
+   *
+   * Bindings are stored by session id, while `context.agent.id` can be the agent id —
+   * different strings for the same conversation. Both are tried, and the sessions
+   * service maps one to the other when it knows the agent.
+   */
+  function sessionKeysOf(sessionId, agent) {
+    const keys = [...sessionCandidatesOf(agent, null)];
+    const push = (value) => {
+      if (typeof value === 'string' && value !== '' && !keys.includes(value)) keys.unshift(value);
+    };
+    if (sessionId !== null && sessionId !== undefined) push(sessionId);
+    const sessions = captured.sessions;
+    if (typeof sessions?.get === 'function') {
+      for (const candidate of [...keys]) {
+        try {
+          const found = sessions.get(candidate);
+          push(found?.session?.id);
+          push(found?.id);
+        } catch {
+          // the registry does not know this id; the others still count
+        }
+      }
+    }
+    return keys;
+  }
+
+  /** Rules answer for a session that has no binding: web, no bot, no group. */
+  function rulesPair() {
+    const context = { transport: 'web', botId: null, groupId: null, chatId: null, threadId: null, senderId: null };
+    const assistantAxis = rulesResolve(store.state.rules.assistants, context, store.state.defaults.assistant);
+    const userAxis = rulesResolve(store.state.rules.users, context, store.state.defaults.user);
+    return {
+      assistant: findById(store.state.assistants, assistantAxis.assign),
+      user: findById(store.state.users, userAxis.assign)
+    };
+  }
+
   function promptFor(sessionId, agent = null) {
-    const resolved = resolver.forSession(sessionId);
+    const keys = sessionKeysOf(sessionId, agent);
+    const boundKey = keys.find((key) => {
+      const entry = store.state.sessions[key];
+      return entry !== undefined && (entry.assistant !== undefined || entry.user !== undefined);
+    });
+
+    let resolved = null;
+    let source = 'none';
+    // The resolver already knows bindings, identity and rules; give it every spelling
+    // of the session id before falling back to the rules for a plain web session.
+    // A stored binding always wins over a rule: the rule would answer for the web in
+    // general, and we would never reach the second spelling of the same id.
+    const bindingKey = boundKey ?? keys.find((key) => {
+      const entry = store.state.sessions[key];
+      return entry !== undefined && (entry.assistant !== undefined || entry.user !== undefined);
+    });
+    if (bindingKey !== undefined) {
+      resolved = resolver.forSession(bindingKey);
+      source = store.state.sessions[bindingKey]?.source ?? 'binding';
+    } else {
+      for (const key of keys.length === 0 ? [''] : keys) {
+        const candidate = resolver.forSession(key);
+        if (candidate.assistant !== null || candidate.user !== null) {
+          resolved = candidate;
+          source = 'rules';
+          break;
+        }
+      }
+    }
+    if (resolved === null) {
+      const pair = rulesPair();
+      resolved = { assistant: pair.assistant, user: pair.user, transport: 'web' };
+      source = pair.assistant === null && pair.user === null ? 'none' : 'rules';
+      if (keys.length > 0 && source === 'rules') {
+        // Remember the pair under the real session key, so the next turn agrees.
+        store.setSession(keys[0], {
+          ...(pair.assistant === null ? {} : { assistant: pair.assistant.id }),
+          ...(pair.user === null ? {} : { user: pair.user.id }),
+          source: 'rules'
+        });
+      }
+    }
+
     const memories = memory.memoriesFor({ store, resolved, parent: parentResolvedOf(agent) });
-    return renderPrompt({
+    const rendered = renderPrompt({
       assistant: resolved.assistant,
       user: resolved.user,
       aboutUser: memories.aboutUser,
@@ -248,6 +358,24 @@ export function createPlugin(config = {}, deps = {}) {
       limit: settings.promptLimit,
       language: settings.promptLanguage
     });
+
+    lastRender.current = {
+      at: Date.now(),
+      agent: agent?.id ?? null,
+      session: boundKey ?? keys[0] ?? null,
+      keys,
+      chars: rendered.text.length,
+      source,
+      pair: {
+        assistant: resolved.assistant === null ? null : resolved.assistant.id,
+        user: resolved.user === null ? null : resolved.user.id
+      }
+    };
+    log?.info?.(
+      `[dsh-assistants] assistant-section: agent=${lastRender.current.agent ?? '-'} chars=${rendered.text.length} ` +
+        `source=${source} key=${lastRender.current.session ?? '-'}`
+    );
+    return rendered;
   }
 
   /** Apply the virtual user's access mode to a session, once it is known. */
@@ -381,7 +509,6 @@ export function createPlugin(config = {}, deps = {}) {
       // Services provided by *other* plugins are only visible to a context that has
       // declared them, exactly like `webServer` earlier: `ctx.get('dshIm')` returns
       // undefined, while `ctx.inject(['dshIm'], …)` fires when the provider mounts.
-      const captured = { dshIm: null, permissionPresets: null, sessions: null, llm: null, agentDefaultModel: null };
       const capture = (names) => {
         if (typeof ctx?.inject !== 'function') return;
         ctx.inject(names, (scoped) => {

@@ -87,7 +87,7 @@ test('POST /__as/session sets and clears a manual override', async () => {
   const { routes, store, resolver } = harness();
   const set = await call(routes.handler, 'POST', '/__as/session', { session: 'session-1', assistant: 'a-ada' });
   assert.equal(set.status, 200);
-  assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada' });
+  assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada', source: 'manual' });
   assert.equal(resolver.forSession('session-1').assistant.id, 'a-ada');
   const cleared = await call(routes.handler, 'POST', '/__as/session', { session: 'session-1', assistant: null });
   assert.equal(cleared.status, 200);
@@ -538,8 +538,75 @@ test('a bound session answers from its own state, not from the rules', async () 
   const { routes, store } = resolveHarness();
   store.setSession('s-1', { assistant: 'a-ada', user: 'u-marish' });
   const answer = await call(routes.handler, 'GET', '/__as/resolve?session=s-1');
-  assert.equal(answer.json.source, 'session');
+  assert.equal(answer.json.source, 'manual');
+  assert.equal(answer.json.bound, true);
   assert.equal(answer.json.assistant, 'a-ada');
   assert.equal(answer.json.user, 'u-marish');
-  assert.equal(answer.json.manual, true);
+});
+
+test('session-info answers on a real session and names the binding source', async () => {
+  const { routes, store } = resolveHarness();
+  store.setSession('s-real', { assistant: 'a-kesha', user: 'u-unera', source: 'rules' });
+  const answer = await call(routes.handler, 'GET', '/__as/session-info?session=s-real');
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.ok, true);
+  assert.equal(answer.json.hasMessages, false);
+  assert.deepEqual(answer.json.binding, { assistant: 'a-kesha', user: 'u-unera', source: 'rules' });
+  assert.equal(answer.json.source, 'rules');
+});
+
+test('an unbound session takes its pair from the rules, never from the first entry', async () => {
+  const { routes } = resolveHarness();
+  const answer = await call(routes.handler, 'GET', '/__as/resolve?session=s-new');
+  assert.equal(answer.json.bound, false);
+  assert.equal(answer.json.assistant, 'a-kesha', 'the web rule wins, not the first assistant');
+  assert.equal(answer.json.user, 'u-unera');
+});
+
+test('a started session is not rebound by a plain write', async () => {
+  const { home, store, log } = storeWith(stateWith());
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    sessionsOf: () => ({ get: () => ({ session: { events: [{ type: 'user/message' }] } }) })
+  });
+  store.setSession('s-started', { assistant: 'a-kesha', user: 'u-unera', source: 'picker' });
+  const answer = await call(routes.handler, 'POST', '/__as/session', { session: 's-started', assistant: 'a-ada' });
+  assert.equal(answer.status, 409);
+  assert.equal(answer.json.error, 'session-already-started');
+  assert.equal(store.state.sessions['s-started'].assistant, 'a-kesha', 'the binding stayed');
+  const forced = await call(routes.handler, 'POST', '/__as/session', { session: 's-started', assistant: 'a-ada', force: true });
+  assert.equal(forced.status, 200);
+  assert.equal(store.state.sessions['s-started'].assistant, 'a-ada');
+});
+
+test('the prompt route renders through the same function as the section', async () => {
+  const { home, store, log } = storeWith(
+    stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-kesha' }], users: [{ transport: 'web', assign: 'u-unera' }] } })
+  );
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  let last = null;
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    promptFn: (sessionId) => {
+      last = { session: sessionId, source: 'rules' };
+      return renderPrompt({ assistant: store.state.assistants[0], user: store.state.users[0] });
+    },
+    lastRenderOf: () => last
+  });
+  const answer = await call(routes.handler, 'GET', '/__as/prompt?session=s-1');
+  assert.equal(answer.status, 200);
+  assert.match(answer.json.text, /Твоё имя — Кеша/);
+  assert.equal(answer.json.chars, answer.json.text.length);
+  assert.equal(answer.json.render.source, 'rules');
+  const diag = await call(routes.handler, 'GET', '/__as/diag');
+  assert.equal(diag.json.lastRender.session, 's-1');
 });

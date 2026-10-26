@@ -36,9 +36,15 @@ export function AssistantsPicker(props) {
   useEffect(() => {
     let alive = true;
     getResolve({ session: sessionId, transport: 'web' })
-      .then((answer) => {
+      .then(async (answer) => {
         if (!alive || answer === null) return;
         setPreset({ assistant: answer.assistant ?? null, user: answer.user ?? null, source: answer.source ?? null });
+        // An unbound session takes its pair from the rules, once: never from "the first
+        // entry in the list", which is how a session ended up as Ада × Мариш.
+        if (answer.bound === false && answer.assistant !== null && answer.user !== null) {
+          await setSession(sessionId, { assistant: answer.assistant, user: answer.user, source: 'rules' });
+          await reload();
+        }
       })
       .catch(() => {
         // No preview of the choice: the pickers stay empty, as they were.
@@ -72,7 +78,7 @@ export function AssistantsPicker(props) {
     setBusy(true);
     setError(null);
     try {
-      await setSession(sessionId, patch);
+      await setSession(sessionId, { ...patch, source: 'picker' });
       await reload();
     } catch (failure) {
       setError(failure?.message ?? String(failure));
