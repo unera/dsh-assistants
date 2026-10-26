@@ -33,7 +33,7 @@ export const CSS = `
 /* Three columns: verbs on the left, the list in the middle, order and files on
    the right. The middle column is the one that stretches; the side columns only
    ever hold icon buttons and stay as tall as the list. */
-.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto; }
+.da-columns { align-items: stretch; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .da-col--tools { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
 .da-col--main { display: flex; flex-direction: column; min-width: 0; }
 .da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
@@ -49,7 +49,14 @@ export const CSS = `
 .da-item__name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .da-button--icon { align-items: center; display: flex; justify-content: center; min-width: 30px; padding: 6px 8px; }
 /* The save column: one button, its own width, centred against the list. */
-.da-save { align-items: center; display: flex; gap: 10px; }
+.da-col--save { align-items: center; display: flex; flex-direction: column; justify-content: center; }
+/* Save button and its status: one under the other, its own width. */
+.da-save { align-items: center; display: flex; flex-direction: column; gap: 4px; }
+.da-save .da-button { width: auto; white-space: nowrap; }
+.da-inner-tabs { border-bottom: 1px solid rgba(127,127,127,.35); display: flex; gap: 3px; margin-bottom: 4px; }
+.da-preview { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
+.da-preview__selects { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.da-area--preview { flex: 1 1 auto; min-height: 160px; resize: none; }
 .da-save .da-button { width: auto; white-space: nowrap; }
 .da-button--primary { font-weight: 600; }
 .da-button--primary:disabled { cursor: default; opacity: .45; }

@@ -42,3 +42,11 @@ export const deleteMemory = (sessionId, id, target) =>
 /** Beacon: tells the host what the client managed to mount, so it shows up in the journal. */
 export const reportClient = (report) =>
   request('/client-report', { method: 'POST', body: JSON.stringify(report) }).catch(() => null);
+
+/** What the model would actually see for this pair; read-only, no state change. */
+export const getPreview = ({ assistant, user = '', subagent = '' }) => {
+  const params = new URLSearchParams({ assistant });
+  if (user !== '') params.set('user', user);
+  if (subagent !== '') params.set('subagent', subagent);
+  return request(`/preview?${params.toString()}`);
+};

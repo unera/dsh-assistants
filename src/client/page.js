@@ -29,7 +29,7 @@ import {
   validateRuleDraft,
   visibleConditions
 } from './format.js';
-import { getBots, save } from './api.js';
+import { getBots, getPreview, save } from './api.js';
 import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
@@ -232,6 +232,85 @@ function Tabs({ tabs, active, onPick, label, leftLabel, rightLabel }) {
   );
 }
 
+/** The second inner tab of an assistant: what the model would actually see. */
+function PromptPreview({ t, assistant, assistants, users }) {
+  const [userId, setUserId] = useState('');
+  const [subagentId, setSubagentId] = useState('');
+  const [text, setText] = useState('');
+  const [parts, setParts] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (assistant?.id === undefined) return undefined;
+    let alive = true;
+    setBusy(true);
+    getPreview({ assistant: assistant.id, user: userId, subagent: subagentId })
+      .then((answer) => {
+        if (!alive) return;
+        setText(String(answer?.text ?? ''));
+        setParts(Array.isArray(answer?.parts) ? answer.parts : []);
+        setError(null);
+      })
+      .catch((failure) => {
+        if (alive) setError(failure?.message ?? String(failure));
+      })
+      .finally(() => {
+        if (alive) setBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [assistant?.id, userId, subagentId]);
+
+  const optionsFor = (list, noneLabel) => [
+    h('option', { key: '__none', value: '' }, noneLabel),
+    ...list.map((entry) => h('option', { key: entry.id, value: entry.id }, entry.name || entry.id))
+  ];
+
+  return h(
+    'div',
+    { className: 'da-preview' },
+    h(
+      'div',
+      { className: 'da-preview__selects' },
+      field(
+        t('preview.forUser'),
+        h(
+          'select',
+          { className: 'da-input', value: userId, onChange: (event) => setUserId(event.target.value) },
+          optionsFor(users, t('preview.noUser'))
+        )
+      ),
+      field(
+        t('preview.forSubagent'),
+        h(
+          'select',
+          { className: 'da-input', value: subagentId, onChange: (event) => setSubagentId(event.target.value) },
+          optionsFor(
+            assistants.filter((entry) => entry.id !== assistant?.id),
+            t('preview.noAssistant')
+          )
+        )
+      )
+    ),
+    h('p', { className: 'da-hint' }, t('preview.hint')),
+    busy ? h('p', { className: 'da-hint' }, t('preview.loading')) : null,
+    error === null ? null : h('p', { className: 'da-error' }, error),
+    h('textarea', {
+      className: 'da-area da-area--preview',
+      readOnly: true,
+      value: text,
+      'aria-label': t('tabs.preview')
+    }),
+    h(
+      'p',
+      { className: 'da-hint' },
+      parts.map((part) => `${part.kind}: ${part.length}`).join(' · ')
+    )
+  );
+}
+
 /**
  * List-and-form screen used by both assistants and virtual users.
  *
@@ -247,8 +326,13 @@ function PersonaScreen(props) {
     onImport,
     isUserScreen = false,
     title = '',
+    saveSlot = null,
+    assistants = [],
+    users = []
   } = props;
   const [selected, setSelected] = useState(0);
+  // Assistants have a second inner tab: the prompt the pair would actually get.
+  const [inner, setInner] = useState('details');
   const fileInput = useRef(null);
   const current = list[selected] ?? null;
 
@@ -354,14 +438,41 @@ function PersonaScreen(props) {
             }
           }
         })
-      )
+      ),
+      // Fourth: the one save for the whole page, with its status underneath.
+      h('div', { className: 'da-col da-col--save' }, saveSlot)
     ),
     current === null
       ? h('p', { className: 'da-hint' }, t('common.empty'))
       : h(
           'article',
           { className: 'da-card da-card--form' },
-          h(
+          isUserScreen
+            ? null
+            : h(
+                'div',
+                { className: 'da-inner-tabs', role: 'tablist', 'aria-label': title },
+                ...[
+                  { id: 'details', label: t('tabs.details') },
+                  { id: 'preview', label: t('tabs.preview') }
+                ].map((entry) =>
+                  h(
+                    'button',
+                    {
+                      key: entry.id,
+                      type: 'button',
+                      role: 'tab',
+                      'aria-selected': inner === entry.id ? 'true' : 'false',
+                      className: inner === entry.id ? 'da-tab da-tab-on' : 'da-tab',
+                      onClick: () => setInner(entry.id)
+                    },
+                    entry.label
+                  )
+                )
+              ),
+          !isUserScreen && inner === 'preview'
+            ? h(PromptPreview, { t, assistant: current, assistants, users })
+            : h(
             'div',
             { className: 'da-grid' },
             field(t('persona.name'), input({ value: current.name ?? '', onChange: (e) => patch({ name: e.target.value }) })),
@@ -726,6 +837,9 @@ export function AssistantsPage(props) {
         { className: 'da-section' },
         h(PersonaScreen, {
           t: translate,
+          saveSlot,
+          assistants: assistantsView,
+          users: usersView,
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,
@@ -779,7 +893,8 @@ export function AssistantsPage(props) {
             onClick: () => setList([...list, { assign: personas[0]?.id ?? '' }])
           },
           translate('rule.add')
-        )
+        ),
+        h('div', { className: 'da-footer' }, saveSlot)
       );
     }
 
@@ -797,8 +912,6 @@ export function AssistantsPage(props) {
       leftLabel: translate('tabs.scrollLeft'),
       rightLabel: translate('tabs.scrollRight')
     }),
-    h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body),
-    // Its own row: the button and the status never sit on top of the content.
-    h('div', { className: 'da-footer' }, saveSlot)
+    h('div', { className: 'da-panel', role: 'tabpanel', id: `da-panel-${tab}`, 'aria-labelledby': `da-tab-${tab}` }, body)
   );
 }

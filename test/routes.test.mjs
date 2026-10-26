@@ -6,6 +6,8 @@ import { createResolver } from '../lib/resolve.mjs';
 import { createIdentityResolver } from '../lib/identity.mjs';
 import * as memory from '../lib/memory.mjs';
 import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
+import { renderPrompt } from '../lib/prompt.mjs';
+import { aboutUserKey, forUserKey } from '../lib/memory.mjs';
 
 function harness({ imTable = {}, state = stateWith() } = {}) {
   const { home, store, log } = storeWith(state);
@@ -195,4 +197,60 @@ test('the state route carries the bot list, like /__as/bots does', async () => {
 
   const bots = await call(routes.handler, 'GET', '/__as/bots');
   assert.deepEqual(bots.json.bots, state.json.bots.bots, 'both routes agree');
+});
+
+test('the preview route renders the pair and writes nothing', async () => {
+  const { routes, store } = harness();
+  const before = JSON.stringify(store.state);
+  const answer = await call(
+    routes.handler,
+    'GET',
+    '/__as/preview?assistant=a-kesha&user=u-unera'
+  );
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.ok, true);
+  assert.match(answer.json.text, /Твоё имя — Кеша/);
+  assert.match(answer.json.text, /Имя — UNera/);
+  assert.ok(Array.isArray(answer.json.parts) && answer.json.parts.length >= 2);
+  assert.equal(JSON.stringify(store.state), before, 'preview does not touch the state');
+});
+
+test('a preview without a user has no user section and no memory', async () => {
+  const { routes, store } = harness();
+  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'знание про UNera');
+  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha');
+  assert.match(answer.json.text, /Твоё имя — Кеша/);
+  assert.doesNotMatch(answer.json.text, /Имя — UNera/);
+  assert.doesNotMatch(answer.json.text, /знание про UNera/);
+});
+
+test('the preview shows both pair memories, and another assistant\'s memory never leaks', async () => {
+  const { routes, store } = harness();
+  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'Кеша знает: UNera любит краткость');
+  store.addMemory(forUserKey('a-kesha', 'u-unera'), 'Отвечай без воды');
+  store.addMemory(aboutUserKey('a-ada', 'u-unera'), 'Ада знает: секрет');
+  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  assert.match(answer.json.text, /Кеша знает: UNera любит краткость/);
+  assert.match(answer.json.text, /Отвечай без воды/);
+  assert.doesNotMatch(answer.json.text, /секрет/, 'another pair stays out');
+});
+
+test('the preview is byte-identical to the section rendered for the same pair', async () => {
+  const { routes, store } = harness();
+  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'факт');
+  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  const direct = renderPrompt({
+    assistant: store.state.assistants.find((entry) => entry.id === 'a-kesha'),
+    user: store.state.users.find((entry) => entry.id === 'u-unera'),
+    aboutUser: store.memoryOf(aboutUserKey('a-kesha', 'u-unera')),
+    forUser: store.memoryOf(forUserKey('a-kesha', 'u-unera'))
+  });
+  assert.equal(answer.json.text, direct.text);
+});
+
+test('an unknown assistant is a 404, and a subagent note appears when asked', async () => {
+  const { routes } = harness();
+  assert.equal((await call(routes.handler, 'GET', '/__as/preview?assistant=nobody')).status, 404);
+  const withSub = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&subagent=a-ada');
+  assert.match(withSub.json.text, /Ты — субагент ассистента Ада/);
 });
