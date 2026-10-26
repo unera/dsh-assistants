@@ -312,19 +312,46 @@ export function parseChatLink(link) {
   const host = url.hostname.replace(/^www\./, '');
   if (host !== 't.me' && host !== 'telegram.me') return { ok: false, reason: 'link.notTelegram' };
   const parts = url.pathname.split('/').filter((part) => part !== '');
-  if (parts[0] === 'c' && parts.length >= 3) {
-    const bare = parts[1];
-    if (!/^\d+$/.test(bare)) return { ok: false, reason: 'link.invalid' };
-    const chatId = `-100${bare}`;
-    const threadId = parts[2];
-    return {
-      ok: true,
-      chatId,
-      threadId: /^\d+$/.test(threadId) ? threadId : undefined
-    };
+  if (parts[0] !== 'c') {
+    // A public link carries only a username, and a username is not an id.
+    return parts.length >= 2 ? { ok: false, reason: 'link.publicChannel' } : { ok: false, reason: 'link.invalid' };
   }
-  if (parts.length >= 2) return { ok: false, reason: 'link.publicChannel' };
-  return { ok: false, reason: 'link.invalid' };
+  // `t.me/c/<chat>/<msg>` or `t.me/c/<chat>/<thread>/<msg>`.
+  const [, bare, ...rest] = parts;
+  if (!/^\d+$/.test(bare ?? '')) return { ok: false, reason: 'link.invalid' };
+  if (rest.length === 0 || rest.length > 2 || rest.some((part) => !/^\d+$/.test(part))) {
+    return { ok: false, reason: 'link.invalid' };
+  }
+  // A private link always points at a supergroup, whose id is `-100` + the number
+  // from the link. The same id is what `describeConversation` reports as `group_id`.
+  const id = `-100${bare}`;
+  const thread = rest.length === 2 ? rest[0] : null;
+  const messageId = rest.length === 2 ? rest[1] : rest[0];
+  // `thread 0` is how Telegram names "no topic": then the id belongs to the chat.
+  if (thread === '0') return { ok: true, chatId: id, groupId: null, threadId: null, messageId };
+  if (thread === null) return { ok: true, groupId: id, chatId: null, threadId: null, messageId };
+  return { ok: true, groupId: id, chatId: null, threadId: thread, messageId };
+}
+
+/** Rule keys the form keeps for React; they never leave the browser. */
+export function withRuleKeys(rules) {
+  return (Array.isArray(rules) ? rules : []).map((rule, index) => {
+    if (rule !== null && typeof rule === 'object' && typeof rule.__key === 'string') return rule;
+    const seed = JSON.stringify(rule ?? null);
+    // Stable per object content plus position: two identical rules still get one key each.
+    return { ...(rule ?? {}), __key: `r${index}-${seed.length}-${seed.slice(0, 24)}` };
+  });
+}
+
+/** Drop the form-only keys before anything is sent to the host. */
+export function stripRuleKeys(rules) {
+  return (Array.isArray(rules) ? rules : []).map((rule) => {
+    if (rule === null || typeof rule !== 'object') return rule;
+    const copy = { ...rule };
+    delete copy.__key;
+    delete copy.__linkError;
+    return copy;
+  });
 }
 
 /** Human-readable label for a persona in pickers and tables. */
@@ -360,8 +387,8 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
   }
   if (rules !== undefined && rules !== null && typeof rules === 'object') {
     payload.rules = {
-      assistants: Array.isArray(rules.assistants) ? rules.assistants : [],
-      users: Array.isArray(rules.users) ? rules.users : []
+      assistants: stripRuleKeys(rules.assistants),
+      users: stripRuleKeys(rules.users)
     };
   }
   if (defaults !== undefined && defaults !== null && typeof defaults === 'object') {

@@ -21,6 +21,7 @@ import {
   parseImport,
   removeItem,
   restoreFromTemplate,
+  withRuleKeys,
   showsMessageLink,
   botOptions,
   botsForState,
@@ -507,7 +508,16 @@ function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChang
                   setDraft({ ...draft, __linkError: parsed.reason });
                   return;
                 }
-                commit({ ...draft, chat_id: parsed.chatId, thread_id: parsed.threadId ?? '', __linkError: null });
+                // The id from a private link is a group id: that is what
+                // `describeConversation` reports as `group_id`, and the third number is
+                // the topic. Writing it into `chat_id` produced rules that never matched.
+                commit({
+                  ...draft,
+                  group_id: parsed.groupId ?? '',
+                  chat_id: parsed.chatId ?? '',
+                  thread_id: parsed.threadId ?? '',
+                  __linkError: null
+                });
               }
             },
             t('link.apply')
@@ -733,7 +743,7 @@ export function AssistantsPage(props) {
 
     if (tab === 'rulesAssistants' || tab === 'rulesUsers') {
       const axis = tab === 'rulesAssistants' ? 'assistants' : 'users';
-      const list = rulesView[axis];
+      const list = withRuleKeys(rulesView[axis]);
       const personas = axis === 'assistants' ? assistantsView : usersView;
       const setList = (next) => changeRules({ ...rulesView, [axis]: next });
       return h(
@@ -745,7 +755,9 @@ export function AssistantsPage(props) {
           { className: 'da-rules' },
           ...list.map((rule, index) =>
           h(RuleRow, {
-            key: `${axis}-${index}`,
+            // Keyed by the rule itself: with an index key React kept each card's
+              // local draft and a reorder looked like nothing happened.
+            key: rule?.__key ?? `${axis}-${index}`,
             t: translate,
             rule,
             personas,

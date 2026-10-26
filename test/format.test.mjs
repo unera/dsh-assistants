@@ -21,10 +21,13 @@ import {
   channelOf,
   transportsFor,
   showsMessageLink,
+  stripRuleKeys,
+  withRuleKeys,
   transportOptions,
   validateRuleDraft,
   visibleConditions
 } from '../src/client/format.js';
+import { EMPTY_DRAFT, changedTabs, isDirty } from '../src/client/dirty.js';
 
 test('a rule with an assign and one condition validates into the host shape', () => {
   const result = validateRuleDraft({
@@ -69,16 +72,35 @@ test('moving and removing entries keeps the list consistent', () => {
   assert.equal(removeItem(list, 9), list);
 });
 
-test('a telegram message link becomes a chat id', () => {
-  assert.deepEqual(parseChatLink('https://t.me/c/4337494578/1973/1975'), {
+test('a link with a topic fills the group and the topic', () => {
+  // `group:<chat>:<thread>` is the conversation key the host reports, so the numbers
+  // have to land in group_id/thread_id — that is the invariant.
+  assert.deepEqual(parseChatLink('https://t.me/c/4337494578/1/2455'), {
     ok: true,
-    chatId: '-1004337494578',
-    threadId: '1973'
+    groupId: '-1004337494578',
+    chatId: null,
+    threadId: '1',
+    messageId: '2455'
   });
-  assert.deepEqual(parseChatLink('t.me/c/4337494578/1973'), {
+});
+
+test('a link without a topic fills the group only', () => {
+  assert.deepEqual(parseChatLink('https://t.me/c/4337494578/2455'), {
     ok: true,
+    groupId: '-1004337494578',
+    chatId: null,
+    threadId: null,
+    messageId: '2455'
+  });
+});
+
+test('a topic of 0 means the chat itself, not a group topic', () => {
+  assert.deepEqual(parseChatLink('t.me/c/4337494578/0/2455'), {
+    ok: true,
+    groupId: null,
     chatId: '-1004337494578',
-    threadId: '1973'
+    threadId: null,
+    messageId: '2455'
   });
 });
 
@@ -356,4 +378,45 @@ test('a state that already carries bots does not need a second request', () => {
   const source = botsForState(state, null);
   assert.equal(source.needsRequest, false);
   assert.deepEqual(source.bots, state.bots);
+});
+
+test('rules carry a stable key that follows them when they move', () => {
+  const list = withRuleKeys([{ assign: 'a-1' }, { assign: 'a-2' }]);
+  assert.equal(list[0].__key === list[1].__key, false, 'each rule has its own key');
+  const moved = moveItem(list, 0, 1);
+  assert.equal(moved[0].__key, list[1].__key, 'the key travels with the rule');
+  assert.deepEqual(moved.map((rule) => rule.assign), ['a-2', 'a-1']);
+  // Re-keying the moved list keeps the same keys: they are what React matches on.
+  assert.deepEqual(withRuleKeys(moved).map((rule) => rule.__key), moved.map((rule) => rule.__key));
+});
+
+test('the form-only keys never reach the host', () => {
+  const keys = withRuleKeys([{ assign: 'a-1', bot_id: 'telegram_1' }]);
+  const payload = buildSavePayload({ rules: { assistants: keys, users: [] } });
+  assert.equal('__key' in payload.rules.assistants[0], false);
+  assert.equal('__linkError' in payload.rules.assistants[0], false);
+  assert.equal(payload.rules.assistants[0].assign, 'a-1');
+});
+
+test('reordering two rules makes the page dirty', () => {
+  const baseline = {
+    assistants: [],
+    users: [],
+    rules: { assistants: [{ assign: 'a-1' }, { assign: 'a-2' }], users: [] }
+  };
+  const moved = moveItem(baseline.rules.assistants, 0, 1);
+  assert.deepEqual(moved.map((rule) => rule.assign), ['a-2', 'a-1']);
+  assert.deepEqual(changedTabs(baseline, { ...EMPTY_DRAFT, rules: { ...baseline.rules, assistants: moved } }), [
+    'rulesAssistants'
+  ]);
+  assert.equal(isDirty(baseline, { ...EMPTY_DRAFT, rules: { ...baseline.rules, assistants: moved } }), true);
+});
+
+test('a single rule cannot be moved, and the ends are blocked', () => {
+  const one = [{ assign: 'a-1' }];
+  assert.equal(moveItem(one, 0, -1), one);
+  assert.equal(moveItem(one, 0, 1), one);
+  const two = [{ assign: 'a-1' }, { assign: 'a-2' }];
+  assert.equal(moveItem(two, 0, -1), two, 'the first rule cannot move up');
+  assert.equal(moveItem(two, 1, 2), two, 'the last rule cannot move down');
 });
