@@ -166,8 +166,16 @@ export function createPlugin(config = {}, deps = {}) {
   const permissionProxy = {
     available: () => (permission === null ? false : permission.available()),
     catalogue: () => (permission === null ? [] : permission.catalogue()),
-    apply: (sessionId, preset) => (permission === null ? { result: 'error', reason: 'permission-applier-missing' } : permission.apply(sessionId, preset))
+    apply: (sessionId, preset) => (permission === null ? { result: 'error', reason: 'permission-applier-missing' } : permission.apply(sessionId, preset)),
+    defaultForUser: (user) => {
+      if (permission === null) return 'read-only';
+      return typeof permission.defaultForUser === 'function'
+        ? permission.defaultForUser(user)
+        : (typeof user?.permission === 'string' && user.permission !== '' ? user.permission : 'read-only');
+    },
+    forget: (sessionId) => permission?.forget?.(sessionId)
   };
+  const activeSessions = new Set();
 
   const resolver = createResolver({ store, identity: identityProxy, log });
   const clientReports = { last: null };
@@ -391,13 +399,14 @@ export function createPlugin(config = {}, deps = {}) {
     return rendered;
   }
 
-  /** Apply the virtual user's access mode to a session, once it is known. */
+  /** Apply the virtual user's default access mode to a session, once it is known. */
   function applyPermission(sessionId) {
     const resolved = resolver.forSession(sessionId);
-    const outcome = permissionProxy.apply(sessionId, resolved.user?.permission ?? null);
-    if (outcome.result === 'applied' || outcome.result === 'error') {
+    const preset = permissionProxy.defaultForUser(resolved.user);
+    const outcome = permissionProxy.apply(sessionId, preset);
+    if (outcome.result === 'applied' || outcome.result === 'error' || outcome.result === 'manual-override') {
       log?.info?.(
-        `[dsh-assistants] session=${sessionId} permission=${resolved.user?.permission ?? '-'} result=${outcome.result}` +
+        `[dsh-assistants] session=${sessionId} permission=${preset} result=${outcome.result}` +
           (outcome.reason ? ` reason=${outcome.reason}` : '')
       );
     }
@@ -616,6 +625,7 @@ export function createPlugin(config = {}, deps = {}) {
           const sessionId = sessionIdOf(agent);
           if (sessionId === null) return;
           try {
+            activeSessions.add(sessionId);
             identityProxy.prefetch(sessionId);
             resolver.invalidate(sessionId);
             applyPermission(sessionId);
@@ -626,18 +636,26 @@ export function createPlugin(config = {}, deps = {}) {
         ctx.on('session/disposed', (session) => {
           const sessionId = sessionIdOf(session);
           if (sessionId !== null) {
+            activeSessions.delete(sessionId);
+            permissionProxy.forget(sessionId);
             resolver.invalidate(sessionId);
             identityProxy.forget(sessionId);
           }
         });
       }
 
-      // Store changes apply immediately: drop the resolution cache.
-      disposals.push(store.onChange(() => resolver.invalidate()));
+      // Store changes apply immediately: drop the resolution cache and recompute the
+      // user-derived default for live sessions. The permission applier preserves a
+      // host manual override once it observes one.
+      disposals.push(store.onChange(() => {
+        resolver.invalidate();
+        for (const sessionId of activeSessions) applyPermission(sessionId);
+      }));
 
-      // The access mode belongs to the user persona; when the store changes, sessions
-      // that already exist keep their mode (a person may have chosen it deliberately).
-      disposals.push(() => resolver.invalidate());
+      disposals.push(() => {
+        activeSessions.clear();
+        resolver.invalidate();
+      });
 
       // The model-facing tool. `inject` waits for the service instead of asking for
       // it once at apply time, when the host has not mounted its tools yet.
