@@ -67,6 +67,11 @@ test('final prompt UI uses plugin text, not the assembled host prompt', () => {
   assert.doesNotMatch(source, /value:\s*full\s*!==\s*null\s*&&\s*full\.available/);
 });
 
+test('persona screen persists the preset role on both persona axes', () => {
+  const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  assert.match(source, /name: preset\.name,[\s\S]*role: preset\.role,[\s\S]*prompt: preset\.prompt/);
+});
+
 test('role preset creates a new persona instead of mutating the selected one', () => {
   const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
   assert.match(source, /onChange\(\[\.\.\.list, next\]\)/);

@@ -747,6 +747,7 @@ export function PersonaScreen(props) {
     const next = {
       id: newPersonaId(base.idPrefix ?? (isUserScreen ? 'u' : 'p'), list.map((entry) => entry.id)),
       name: preset.name,
+      role: preset.role,
       icon: randomIcon(isUserScreen ? 'user' : 'assistant'),
       prompt: preset.prompt
     };
@@ -903,7 +904,7 @@ export function PersonaScreen(props) {
                   'div',
                   { className: 'da-persona-role-aliases' },
                   field(t('persona.role'), input({ value: current.role ?? '', onChange: (e) => patchOptional('role', e.target.value) })),
-                  field(t('persona.aliases'), h('div', { className: 'da-field-with-hint' }, input({ value: current.aliases ?? '', onChange: (e) => patchOptional('aliases', e.target.value), 'aria-describedby': 'persona-aliases-hint' }), h('span', { id: 'persona-aliases-hint', className: 'da-hint' }, t('persona.aliasesHint'))))
+                  field(t('persona.aliases'), h('div', { className: 'da-field-with-hint' }, input({ value: current.aliases ?? '', inputMode: 'text', onChange: (e) => patchOptional('aliases', e.target.value), 'aria-describedby': 'persona-aliases-hint' }), h('span', { id: 'persona-aliases-hint', className: 'da-hint' }, t('persona.aliasesHint'))))
                 ),
                 // Outside the grid so it grows to the bottom of the card.
                 field(

@@ -35,6 +35,16 @@ test('effective role and aliases fall back to name without persistence', () => {
   assert.equal('aliases' in old, false);
 });
 
+test('aliases accept a literal comma through the text input path', () => {
+  const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  const value = normalizeAssistant({ id: 'a-comma', name: 'Comma', aliases: 'foo, bar' }).value;
+  assert.equal(value.aliases, 'foo, bar');
+  assert.match(source, /inputMode: 'text'/);
+  assert.match(source, /patchOptional\('aliases', e\.target\.value\)/);
+  assert.doesNotMatch(source, /preventDefault\(\)/);
+  assert.doesNotMatch(source, /onKeyDown/);
+});
+
 test('old personas without role fields remain valid', () => {
   const state = normalizeState({ version: 1, assistants: [{ id: 'a-1', name: 'Old', prompt: 'p' }], users: [], rules: { assistants: [], users: [] } });
   assert.equal(state.problems.length, 0);

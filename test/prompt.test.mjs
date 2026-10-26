@@ -174,11 +174,25 @@ test('a subagent with its own assistant reads the parent pair too, but not twice
 test('the name is a field of its own, printed once before the text', () => {
   const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'Ты помощник.' } });
   assert.equal(rendered.text.match(/Твоё имя — Кеша/g).length, 1);
-  assert.match(rendered.text, /Твоё имя — Кеша\n\nТы помощник\./);
+  assert.match(rendered.text, /Твоё имя — Кеша\n\nТвоя роль — Кеша\n\nТы помощник\./);
 
   const user = renderPrompt({ user: { name: 'UNera', prompt: 'Программист.' } });
   assert.equal(user.text.match(/Имя — UNera/g).length, 1);
-  assert.match(user.text, /Имя — UNera\n\nПрограммист\./);
+  assert.match(user.text, /Имя — UNera\n\nРоль — UNera\n\nПрограммист\./);
+});
+
+test('name and effective role lines are localized and precede each persona prompt', () => {
+  const ru = renderPrompt({
+    assistant: { name: 'Сергей Дебагов', role: 'программист', aliases: 'Серёга, дебаггер', prompt: 'Пиши код.' },
+    user: { name: 'UNera', role: 'читатель', aliases: 'читатель, автор', prompt: 'Задавай вопросы.' }
+  });
+  assert.match(ru.text, /Твоё имя — Сергей Дебагов\n\nТвоя роль — программист\n\nДополнительные имена — Серёга, дебаггер\n\nПиши код\./);
+  assert.match(ru.text, /Имя — UNera\n\nРоль — читатель\n\nДополнительные имена — читатель, автор\n\nЗадавай вопросы\./);
+
+  const en = renderPrompt({ assistant: { name: 'Linus Blue-Screen', role: 'programmer', prompt: 'Code.' }, language: 'en' });
+  assert.match(en.text, /Your name is Linus Blue-Screen\n\nYour role is programmer\n\nCode\./);
+  const zh = renderPrompt({ assistant: { name: '扣丁', role: '程序员', prompt: '编码。' }, language: 'zh' });
+  assert.match(zh.text, /你的名字是 扣丁\n\n你的角色是 程序员\n\n编码。/);
 });
 
 test('an empty name prints no line at all', () => {
