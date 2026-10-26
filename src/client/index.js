@@ -12,7 +12,7 @@
 
 import { AssistantsPicker } from './composer.js';
 import { AssistantsPage } from './page.js';
-import { createTurnHead, resolveOfficialTurnProcess } from './head.js';
+import { createTurnHead, resolveOfficialNode } from './head.js';
 import { DICTIONARIES, NS } from './locales.js';
 import { mountStyle } from './styles.js';
 
@@ -81,26 +81,33 @@ export function apply(ctx) {
     )
   );
 
-  // 3. The name and icon above a turn: shadow the official `turn-process` node and
-  //    render the official component inside, unchanged.
-  const official = resolveOfficialTurnProcess(ctx, null);
-  if (official !== null) {
-    const TurnHead = createTurnHead({ official });
+  // 3. Names above the two kinds of turn: the assistant's above an answer
+  //    (`turn-process`), the virtual user's above a human message (`user`). Both
+  //    shadow the official node at a lower priority and render the official
+  //    component inside, unchanged, so markdown and tool cards stay the host's.
+  for (const [key, kind, label] of [
+    ['turn-process', 'assistant', 'assistant header'],
+    ['user', 'user', 'user header']
+  ]) {
+    const official = resolveOfficialNode(ctx, key, null);
+    if (official === null) {
+      ctx.logger?.warn?.(`[dsh-assistants] official ${key} node not found: ${label} stays off`);
+      continue;
+    }
+    const Head = createTurnHead({ official, kind });
     ctx.slots.inject('conversation.chat.node', () =>
       ctx.slots.register(
         {
           name: 'conversation.chat.node',
-          key: 'turn-process',
+          key,
           // The official entry sits at 0 and the lower priority renders; declaring
           // the official locale namespace keeps the `t` it expects in its props.
           priority: -10,
           locale: 'chat'
         },
-        TurnHead
+        Head
       )
     );
-  } else {
-    ctx.logger?.warn?.('[dsh-assistants] official turn-process node not found: message headers stay off');
   }
 }
 

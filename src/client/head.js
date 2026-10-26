@@ -13,13 +13,13 @@ import { getDiag } from './api.js';
  * @param {object} ctx client root context, used to read the slot ledger
  * @returns {?object} the official turn-process component, or null
  */
-export function resolveOfficialTurnProcess(ctx, self) {
+export function resolveOfficialNode(ctx, key, self) {
   try {
     const entries = ctx?.slots?.entries?.('conversation.chat.node');
     if (!Array.isArray(entries)) return null;
     for (const entry of entries) {
       if (entry === null || typeof entry !== 'object') continue;
-      if (entry.options?.key !== 'turn-process') continue;
+      if (entry.options?.key !== key) continue;
       if (entry.component === self) continue;
       const kind = typeof entry.component;
       if ((kind === 'function' || kind === 'object') && entry.component !== null) return entry.component;
@@ -34,7 +34,7 @@ export function resolveOfficialTurnProcess(ctx, self) {
  * Build the header component. It takes the official renderer as an argument so the
  * shadowed node can be rendered inside, unchanged.
  */
-export function createTurnHead({ official = null, locale = null } = {}) {
+export function createTurnHead({ official = null, kind = 'assistant' } = {}) {
   return function TurnHead(props) {
     const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : '';
     const [who, setWho] = useState(null);
@@ -60,14 +60,15 @@ export function createTurnHead({ official = null, locale = null } = {}) {
       };
     }, [sessionId]);
 
+    const persona = kind === 'user' ? who?.user ?? null : who?.assistant ?? null;
     const header =
-      who?.assistant === null || who?.assistant === undefined
+      persona === null
         ? null
         : h(
             'div',
-            { className: 'da-head' },
-            h('span', { className: 'da-head__icon' }, who.assistant.icon ?? ''),
-            h('span', { className: 'da-head__name' }, who.assistant.name ?? who.assistant.id)
+            { className: `da-head da-head--${kind}` },
+            h('span', { className: 'da-head__icon' }, persona.icon ?? ''),
+            h('span', { className: 'da-head__name' }, persona.name ?? persona.id)
           );
 
     const body =
