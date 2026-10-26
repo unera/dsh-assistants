@@ -39,11 +39,18 @@ import { getBots, getPreview, refreshSummary as refreshSummaryRequest, save } fr
 import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
+import { applyRolePreset, rolePresets } from './rolePresets.js';
 
 const field = (label, control, extra = '') =>
   h('label', { className: `da-field${extra === '' ? '' : ` ${extra}`}` }, h('span', null, label), control);
 const input = (props) => h('input', { className: 'da-input', ...props });
 const area = (props) => h('textarea', { className: 'da-area', rows: 4, ...props });
+const uiLanguage = (t) => {
+  const marker = t('tabs.assistants');
+  if (marker === 'Ассистенты') return 'ru';
+  if (marker === '助手') return 'zh';
+  return 'en';
+};
 const iconButton = (glyph, title, onClick, extra = {}) =>
   h(
     'button',
@@ -588,27 +595,15 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
         )
       )
     ),
-    // Both captions sit above the field so nothing can overlap the text itself.
-    h(
-      'p',
-      { className: 'da-hint' },
-      busy ? t('preview.loading') : numbersLine(t, parts, full)
-    ),
-    full !== null && full.available === true
-      ? h(
-          'p',
-          { className: 'da-hint' },
-          full.inserted === true ? t('preview.fullInserted') : t('preview.fullAsIs')
-        )
-      : null,
-    full !== null && full.available !== true
-      ? h('p', { className: 'da-hint' }, `${t('preview.fullUnavailable')} (${full.error ?? 'unknown'})`)
-      : null,
+    // The UI intentionally shows only the plugin section. `full` remains available
+    // in the response for internal callers, but host/system boilerplate never enters
+    // this screen.
+    h('p', { className: 'da-hint' }, busy ? t('preview.loading') : t('preview.hint')),
     error === null ? null : h('p', { className: 'da-error' }, error),
     h('textarea', {
       className: 'da-area da-area--preview',
       readOnly: true,
-      value: full !== null && full.available === true ? full.text : text,
+      value: text,
       'aria-label': t('tabs.preview')
     })
   );
@@ -686,6 +681,15 @@ export function PersonaScreen(props) {
     onChange(list.map((entry, at) => (at === selected ? restoreFromTemplate(entry, template) : entry)));
   };
 
+  const applyRolePreset = (key) => {
+    const preset = rolePresets(uiLanguage(t)).find((entry) => entry.key === key);
+    if (preset === undefined || current === null) return;
+    onChange(list.map((entry, at) => at === selected
+      ? applyRolePreset(entry, preset, () => randomIcon(isUserScreen ? 'user' : 'assistant'))
+      : entry
+    ));
+  };
+
   return h(
     'section',
     { className: 'da-section' },
@@ -732,8 +736,21 @@ export function PersonaScreen(props) {
         { className: 'da-col da-col--tools' },
         iconButton(h(PageArrow, { direction: 'in' }), t('common.import'), () => fileInput.current?.click()),
         iconButton(h(PageArrow, { direction: 'out' }), t('common.export'), onExport),
-        // Restore sits at the bottom of this column so the list above it is shorter.
-        iconButton('↺', t('common.restore'), restore, { disabled: current === null }),
+        h(
+          'select',
+          {
+            className: 'da-input da-role-presets',
+            value: '',
+            disabled: current === null,
+            'aria-label': t('persona.rolePreset'),
+            onChange: (event) => {
+              applyRolePreset(event.target.value);
+              event.target.value = '';
+            }
+          },
+          h('option', { value: '' }, t('persona.rolePreset')),
+          ...rolePresets(uiLanguage(t)).map((preset) => h('option', { key: preset.key, value: preset.key }, preset.name))
+        ),
         h('input', {
           ref: fileInput,
           type: 'file',

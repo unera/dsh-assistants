@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { applyRolePreset, ROLE_PRESET_KEYS, rolePreset, rolePresets } from '../src/client/rolePresets.js';
+
+test('role presets contain the nine localized roles', () => {
+  assert.equal(ROLE_PRESET_KEYS.length, 9);
+  for (const language of ['en', 'ru', 'zh']) {
+    const presets = rolePresets(language);
+    assert.equal(presets.length, 9);
+    assert.equal(new Set(presets.map((entry) => entry.key)).size, 9);
+    for (const entry of presets) {
+      assert.notEqual(entry.name, '');
+      assert.notEqual(entry.prompt, '');
+    }
+  }
+});
+
+test('role prompts are actually localized', () => {
+  const ru = rolePresets('ru').find((entry) => entry.key === 'assistant');
+  const en = rolePresets('en').find((entry) => entry.key === 'assistant');
+  const zh = rolePresets('zh').find((entry) => entry.key === 'assistant');
+  assert.notEqual(ru.name, en.name);
+  assert.notEqual(ru.prompt, en.prompt);
+  assert.notEqual(zh.prompt, en.prompt);
+});
+
+test('applying a preset replaces name/prompt and generates a fresh icon', () => {
+  const preset = rolePreset('programmer', 'ru');
+  const original = { id: 'a-1', name: 'Old', icon: 'old', prompt: 'old prompt', permission: 'workspace-write' };
+  const applied = applyRolePreset(original, preset, () => 'new-icon');
+  assert.deepEqual(applied, { ...original, name: 'Программист', icon: 'new-icon', prompt: preset.prompt });
+  assert.equal(applied.permission, original.permission);
+});
+
+test('final prompt UI uses plugin text, not the assembled host prompt', () => {
+  const source = fs.readFileSync(new URL('../src/client/page.js', import.meta.url), 'utf8');
+  assert.match(source, /value:\s*text/);
+  assert.doesNotMatch(source, /value:\s*full\s*!==\s*null\s*&&\s*full\.available/);
+});
