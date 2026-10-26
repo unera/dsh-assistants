@@ -22,7 +22,7 @@ export const SLOT_MISSING = 'slot-missing';
  * exception escaping `apply` marks the entire client bundle as failed: the user
  * sees "plugin failed" and loses every other part too.
  *
- * @param {object} ctx client root context (only `logger` is used)
+ * @param {object} ctx client root context (unused; kept for symmetry)
  * @param {string} label what is being mounted, for the warning
  * @param {Function} run the mount
  * @returns {boolean} whether it mounted
@@ -49,12 +49,16 @@ export function safeMount(ctx, label, run) {
     // The real message matters: "not mounted on this host" hid the actual cause of a
     // failure that had nothing to do with slots.
     const detail = describeError(error);
+    // `logger` is not a client service: declaring it in `inject` made the whole
+    // dependency list unresolvable and the host refused `locale` and `slots` too.
+    // The browser console is the right place for a client warning.
     try {
-      ctx?.logger?.warn?.(
+      // eslint-disable-next-line no-console
+      console.warn(
         `[dsh-assistants] ${label} failed (${detail.kind}): ${detail.message}${detail.stack ? ` @ ${detail.stack}` : ''}`
       );
     } catch {
-      // A logger that throws must not defeat the point of this helper.
+      // A console that throws must not defeat the point of this helper.
     }
     return { ok: false, error: detail };
   }

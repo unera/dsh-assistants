@@ -38,6 +38,19 @@ const reactStub = {
   Fragment: 'fragment'
 };
 
+// Client warnings are console.warn now: `logger` is not a client service, and
+// declaring it broke the whole inject list.
+function captureWarnings(run) {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    return { value: run(), warnings };
+  } finally {
+    console.warn = original;
+  }
+}
+
 function fakeCtx({ slots, officialKeys = ['turn-process', 'user'] }) {
   const warnings = [];
   const registered = [];
@@ -67,7 +80,7 @@ function fakeCtx({ slots, officialKeys = ['turn-process', 'user'] }) {
 test('the built bundle applies on a host that lacks the composer slot', () => {
   const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
   const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
-  assert.doesNotThrow(() => exports.apply(ctx));
+  const { warnings } = captureWarnings(() => assert.doesNotThrow(() => exports.apply(ctx)));
 
   const names = ctx.registered.map((entry) => entry.name ?? entry.key);
   assert.ok(ctx.registered.some((entry) => entry.name === 'settings.section'), 'the page mounted');
@@ -77,8 +90,8 @@ test('the built bundle applies on a host that lacks the composer slot', () => {
     'the pickers are absent, because their slot is absent'
   );
   assert.ok(
-    ctx.warnings.some((message) => /pickers stay off|not mounted/.test(message)),
-    `expected a warning, got: ${ctx.warnings.join(' | ')}`
+    warnings.some((message) => /pickers stay off|failed/.test(message)),
+    `expected a warning, got: ${warnings.join(' | ')}`
   );
   assert.ok(names.length >= 1);
 });
@@ -88,7 +101,7 @@ test('the built bundle mounts everything when the slots are all there', () => {
   const ctx = fakeCtx({
     slots: ['settings.section', 'sidebar.panellist', 'main', 'conversation.input.dock', 'conversation.chat.node']
   });
-  assert.doesNotThrow(() => exports.apply(ctx));
+  const { warnings } = captureWarnings(() => assert.doesNotThrow(() => exports.apply(ctx)));
 
   const ids = ctx.registered.map((entry) => entry.id ?? `${entry.name}:${entry.key}`);
   assert.ok(ids.includes('dsh-assistants'), 'settings page');
@@ -103,15 +116,15 @@ test('the built bundle mounts everything when the slots are all there', () => {
     ctx.registered.some((entry) => entry.name === 'main' && entry.key === 'dsh-assistants-panel'),
     'main panel for the sidebar row'
   );
-  assert.deepEqual(ctx.warnings, [], 'no warnings when nothing is missing');
+  assert.deepEqual(warnings, [], 'no warnings when nothing is missing');
 });
 
 test('an official chat node that is not there is one warning, not a failure', () => {
   const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
   const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'], officialKeys: [] });
-  assert.doesNotThrow(() => exports.apply(ctx));
-  const nodeWarnings = ctx.warnings.filter((message) => /official "(turn-process|user)" node not found/.test(message));
-  assert.equal(nodeWarnings.length, 2, `expected two node warnings, got: ${ctx.warnings.join(' | ')}`);
+  const { warnings } = captureWarnings(() => assert.doesNotThrow(() => exports.apply(ctx)));
+  const nodeWarnings = warnings.filter((message) => /official "(turn-process|user)" node not found/.test(message));
+  assert.equal(nodeWarnings.length, 2, `expected two node warnings, got: ${warnings.join(' | ')}`);
   assert.ok(ctx.registered.some((entry) => entry.name === 'settings.section'));
 });
 

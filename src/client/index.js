@@ -26,8 +26,9 @@ export { DICTIONARIES, NS };
 
 // Client services are declared, not grabbed: without this the host refuses the
 // property access itself ("cannot get property \"locale\" without inject"), and
-// every contribution fails at once. `dsh-skills` declares the same shape.
-export const inject = ['slots', 'locale', 'logger'];
+// every contribution fails at once. Exactly the two services this file uses —
+// `logger` is not a client service, and listing it made the whole list fail.
+export const inject = ['slots', 'locale'];
 
 const SETTINGS_ID = 'dsh-assistants';
 const SIDEBAR_ID = 'dsh-assistants-panel';
@@ -65,7 +66,8 @@ export function apply(ctx) {
   try {
     t = ctx.locale.bind(NS);
   } catch (error) {
-    ctx.logger?.warn?.(`[dsh-assistants] locale unavailable, falling back to keys: ${error?.message ?? error}`);
+    // eslint-disable-next-line no-console
+    console.warn(`[dsh-assistants] locale unavailable, keys are shown as is: ${error?.message ?? error}`);
   }
 
   safeMount(ctx, 'dictionaries', () => {
@@ -118,7 +120,10 @@ export function apply(ctx) {
 
   // 2. The pickers, in the composer row. The slot is session-scoped, so the value
   //    written here belongs to the conversation the host is showing.
-  const composerSlot = pickComposerSlot(ctx, (message) => ctx.logger?.warn?.(`[dsh-assistants] ${message}`));
+  const composerSlot = pickComposerSlot(ctx, (message) => {
+    // eslint-disable-next-line no-console
+    console.warn(`[dsh-assistants] ${message}`);
+  });
   if (composerSlot !== null) {
     safeMount(ctx, composerSlot, () => {
       ctx.slots.inject(composerSlot, () =>

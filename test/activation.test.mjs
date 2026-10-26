@@ -5,6 +5,19 @@ import { COMPOSER_SLOTS, SLOT_MISSING, pickComposerSlot, safeMount } from '../sr
 
 // A host that knows only the slots it really has, and throws on anything else —
 // which is what `ctx.slots.inject` does for an unknown name.
+/** Client warnings go to console.warn now (logger is not a client service). */
+function captureWarnings(run) {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    const result = run(warnings);
+    return { result, warnings };
+  } finally {
+    console.warn = original;
+  }
+}
+
 function fakeCtx({ slots = [], officialKeys = ['turn-process', 'user'] } = {}) {
   const warnings = [];
   const registrations = [];
@@ -37,19 +50,20 @@ function fakeCtx({ slots = [], officialKeys = ['turn-process', 'user'] } = {}) {
 
 test('a working mount reports success, a throwing one reports the real message', () => {
   const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
+  const { warnings } = captureWarnings(() => {
+    const ok = safeMount(ctx, 'settings.section', () => {
+      ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'x' }));
+    });
+    assert.deepEqual(ok, { ok: true });
 
-  const ok = safeMount(ctx, 'settings.section', () => {
-    ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'x' }));
+    const boom = safeMount(ctx, 'styles', () => {
+      throw new Error('boom');
+    });
+    assert.equal(boom.ok, false);
+    assert.equal(boom.error.kind, 'error', 'a plain exception is not a missing slot');
+    assert.equal(boom.error.message, 'boom');
   });
-  assert.deepEqual(ok, { ok: true });
-
-  const boom = safeMount(ctx, 'styles', () => {
-    throw new Error('boom');
-  });
-  assert.equal(boom.ok, false);
-  assert.equal(boom.error.kind, 'error', 'a plain exception is not a missing slot');
-  assert.equal(boom.error.message, 'boom');
-  assert.match(ctx.warnings[0], /styles failed \(error\): boom/);
+  assert.match(warnings[0], /styles failed \(error\): boom/);
   assert.equal(ctx.registrations.length, 1, 'the working contribution is still there');
 });
 
@@ -75,13 +89,20 @@ test('an effect that throws is reported, not swallowed', () => {
   assert.equal(outcome.error.message, 'effect is not a function');
 });
 
-test('a throwing logger still leaves the plugin able to continue', () => {
-  const ctx = { logger: { warn() { throw new Error('logger is broken'); } } };
-  const outcome = safeMount(ctx, 'anything', () => {
-    throw new Error('nope');
-  });
-  assert.equal(outcome.ok, false);
-  assert.equal(outcome.error.message, 'nope');
+test('a throwing console still leaves the plugin able to continue', () => {
+  const original = console.warn;
+  console.warn = () => {
+    throw new Error('console is broken');
+  };
+  try {
+    const outcome = safeMount({}, 'anything', () => {
+      throw new Error('nope');
+    });
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.error.message, 'nope');
+  } finally {
+    console.warn = original;
+  }
 });
 
 test('the composer probe takes the first slot this host actually has', () => {
