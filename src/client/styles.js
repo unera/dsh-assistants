@@ -6,7 +6,8 @@ export const CSS = `
    little air between the row and the composer itself. */
 .da-composer { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin: 6px 0 8px; }
 .da-composer__label { align-items: center; display: flex; gap: 6px; opacity: .85; }
-.da-composer__label > span { flex: 0 0 auto; min-width: 84px; }
+/* Label and select sit tight; the label's left edge lines up with the input field. */
+.da-composer__label > span { flex: 0 0 auto; margin-right: 0; }
 .da-composer__select { background: transparent; border: 1px solid rgba(127,127,127,.35); border-radius: 6px; box-sizing: border-box; color: inherit; font: inherit; height: 26px; min-width: 150px; padding: 2px 6px; }
 @media (max-width: 560px) {
   .da-composer { align-items: stretch; flex-direction: column; }
@@ -140,7 +141,10 @@ export const CSS = `
 .da-table { border-collapse: collapse; font-size: 12px; width: 100%; }
 .da-table th, .da-table td { border-bottom: 1px solid rgba(127,127,127,.25); padding: 6px 8px; text-align: left; }
 .da-turn { display: flex; flex-direction: column; gap: 4px; }
-.da-head { align-items: center; display: flex; gap: 6px; font-size: 12px; opacity: .8; }
+.da-head { align-items: center; display: flex; font-size: 12px; gap: 4px; opacity: .8; }
+.da-head--assistant { justify-content: flex-start; }
+/* A person's own message is right-aligned, so the name follows it. */
+.da-head--user { flex-direction: row; justify-content: flex-end; }
 `;
 
 // The element is kept in a closure and removed by the disposer. Looking it up with

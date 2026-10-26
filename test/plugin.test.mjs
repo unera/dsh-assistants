@@ -604,3 +604,37 @@ test('with nothing chosen the rules still decide', () => {
   assert.match(rendered.text, /Твоё имя — Ада/);
   assert.match(rendered.text, /Имя — Мариш/);
 });
+
+test('the section is registered once and its text() counts calls', () => {
+  const { home, store } = storeWith(stateWith());
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const sections = [];
+  plugin.mount({
+    get: (name) => (name === 'systemPrompt' ? { section: (definition) => { sections.push(definition); return () => {}; } } : null),
+    on: () => {}
+  });
+  assert.equal(sections.length, 1, 'registered exactly once');
+  assert.equal(plugin.sectionStatsOf().registered, true);
+  assert.equal(plugin.sectionStatsOf().calls, 0);
+
+  const text = sections[0].text({ agent: { id: 'session-1', session: { id: 'session-1' } } });
+  assert.equal(typeof text, 'string');
+  const stats = plugin.sectionStatsOf();
+  assert.equal(stats.calls, 1);
+  assert.equal(stats.lastCall.session, 'session-1');
+  assert.equal(stats.chars, text.length);
+});
+
+test('the host bundle exports no default, so the loader cannot miss inject', async () => {
+  const module = await import('../index.mjs');
+  assert.equal('default' in module, false, 'only named exports');
+  assert.deepEqual(module.inject, ['systemPrompt']);
+});
+
+test('the bundle has no default export and no default artefact', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../index.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /export\s+default/, 'the host entry exports names only');
+  const module = await import('../index.mjs');
+  assert.equal('default' in module, false);
+});

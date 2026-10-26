@@ -34,7 +34,9 @@ import * as memory from './lib/memory.mjs';
 export const name = 'dsh-assistants';
 
 /** No hard dependencies: every host service is looked up lazily and is optional. */
-export const inject = [];
+// Declared, not grabbed: a section registered through a context that did not ask for
+// `systemPrompt` lives in the wrong scope and is dropped without a word.
+export const inject = ['systemPrompt'];
 
 export const PLUGIN_NAME = 'dsh-assistants';
 export const SECTION_NAME = 'dsh-assistants:personas';
@@ -209,6 +211,7 @@ export function createPlugin(config = {}, deps = {}) {
     fullPrompt: () => fullPrompt,
     sessionsOf: () => captured.sessions,
     promptFn: (sessionId, agent) => promptFor(sessionId, agent),
+    sectionStatsOf: () => ({ ...sectionStats }),
     lastRenderOf: () => lastRender.current,
     summariser,
     fullPrompt,
@@ -263,6 +266,8 @@ export function createPlugin(config = {}, deps = {}) {
   /** The prompt text for one session id. Pure read; never throws. */
   /** Last render, so `/__as/diag` and `/__as/prompt` can show what the model got. */
   const lastRender = { current: null };
+  /** Whether the section is registered, and how often its text() ran. */
+  const sectionStats = { registered: false, calls: 0, chars: 0, lastCall: null };
 
   /**
    * Session keys a context may be bound under.
@@ -474,6 +479,7 @@ export function createPlugin(config = {}, deps = {}) {
     },
     summariser,
     fullPrompt,
+    sectionStatsOf: () => ({ ...sectionStats }),
     summaryQueue,
     scheduleSummary,
     routes,
@@ -565,9 +571,20 @@ export function createPlugin(config = {}, deps = {}) {
           name: SECTION_NAME,
           order: SECTION_ORDER,
           text: (context) => {
+            // Counted, not just logged: "zero calls" is the difference between a broken
+            // render and a section that never reaches the prompt at all.
+            sectionStats.calls += 1;
             const sessionId = sessionIdOf(context?.agent);
+            sectionStats.lastCall = {
+              agent: context?.agent?.id ?? null,
+              session: sessionId,
+              chars: 0,
+              source: null
+            };
             if (sessionId === null) return '';
             const rendered = promptFor(sessionId, context?.agent);
+            sectionStats.lastCall = { ...sectionStats.lastCall, ...(lastRender.current ?? {}), chars: rendered.text.length };
+            sectionStats.chars = rendered.text.length;
             if (rendered.droppedSections.length > 0) {
               log?.warn?.(
                 `[dsh-assistants] session=${sessionId} prompt over ${settings.promptLimit} chars, dropped: ${rendered.droppedSections.join(', ')}`
@@ -576,7 +593,9 @@ export function createPlugin(config = {}, deps = {}) {
             return rendered.text;
           }
         });
+        sectionStats.registered = true;
         disposals.push(() => {
+          sectionStats.registered = false;
           try {
             dispose?.();
           } catch {
@@ -708,4 +727,4 @@ export function apply(ctx, config = {}) {
   return createPlugin(config).mount(ctx);
 }
 
-export default Object.freeze({ name, inject, apply, createPlugin, normalizeConfig });
+

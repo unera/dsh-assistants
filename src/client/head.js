@@ -61,6 +61,8 @@ export function createTurnHead({ official = null, kind = 'assistant' } = {}) {
     }, [sessionId]);
 
     const persona = kind === 'user' ? who?.user ?? null : who?.assistant ?? null;
+    // The user's name sits at the right edge of their own message; the assistant's at
+    // the left of its answer. Both carry an icon, and nothing is drawn without a persona.
     const header =
       persona === null
         ? null

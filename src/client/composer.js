@@ -90,10 +90,21 @@ export function AssistantsPicker(props) {
     }
   };
 
-  const optionsFor = (list) => [
+  // Current choice first, the rest alphabetically: "Кеша, Ада" reads better than the
+  // order the personas happen to have in the store.
+  const ordered = (list, current) =>
+    [...list].sort((left, right) => {
+      if (left.id === current) return -1;
+      if (right.id === current) return 1;
+      return String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), 'ru');
+    });
+
+  const optionsFor = (list, current) => [
     // "<нет>" is a real choice, not an empty field: the session then has no pair at all.
     h('option', { key: '__none', value: '' }, t ? t('composer.none') : '—'),
-    ...list.map((entry) => h('option', { key: entry.id, value: entry.id }, personaLabel(entry) || entry.id))
+    ...ordered(list, current).map((entry) =>
+      h('option', { key: entry.id, value: entry.id }, personaLabel(entry) || entry.id)
+    )
   ];
 
   return h(
@@ -113,7 +124,7 @@ export function AssistantsPicker(props) {
               disabled: busy || sessionId === '',
               onChange: (event) => apply({ assistant: event.target.value === '' ? null : event.target.value })
             },
-            optionsFor(data.assistants)
+            optionsFor(data.assistants, assistantId)
           )
     ),
     h(
@@ -130,7 +141,7 @@ export function AssistantsPicker(props) {
               disabled: busy || sessionId === '',
               onChange: (event) => apply({ user: event.target.value === '' ? null : event.target.value })
             },
-            optionsFor(data.users)
+            optionsFor(data.users, userId)
           )
     ),
     error === null ? null : h('span', { className: 'da-composer__error' }, error)
