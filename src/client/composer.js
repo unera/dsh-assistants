@@ -12,7 +12,14 @@ import { pickState, usePluginState } from './hooks.js';
 
 export function AssistantsPicker(props) {
   const { t } = props ?? {};
-  const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : '';
+  const hostSession = props?.session ?? null;
+  const hostInput = props?.input ?? null;
+  const sessionId =
+    typeof props?.sessionId === 'string'
+      ? props.sessionId
+      : typeof hostSession?.sessionId === 'string'
+        ? hostSession.sessionId
+        : '';
   const { state, reload } = usePluginState(0);
   const data = pickState(state);
   const [busy, setBusy] = useState(false);
@@ -69,7 +76,9 @@ export function AssistantsPicker(props) {
     };
   }, [sessionId]);
 
-  const mode = pickerMode(started);
+  const promptAttempted = hostSession?.promptAttempted === true || hostSession?.awaitingFirstTurn === true;
+  const inputLocked = hostInput?.phase === 'claimed' || hostInput?.phase === 'submitting';
+  const mode = pickerMode({ ...started, promptAttempted, unknown: started.unknown && !inputLocked });
   const chosenAssistant = data.assistants.find((entry) => entry.id === assistantId) ?? null;
   const chosenUser = data.users.find((entry) => entry.id === userId) ?? null;
 
@@ -113,7 +122,6 @@ export function AssistantsPicker(props) {
     h(
       'label',
       { className: 'da-composer__label' },
-      h('span', null, t ? t('composer.assistant') : 'Assistant'),
       mode === 'read'
         ? h('span', { className: 'da-composer__static' }, personaLabel(chosenAssistant))
         : h(
@@ -130,7 +138,6 @@ export function AssistantsPicker(props) {
     h(
       'label',
       { className: 'da-composer__label' },
-      h('span', null, t ? t('composer.user') : 'User'),
       mode === 'read'
         ? h('span', { className: 'da-composer__static' }, personaLabel(chosenUser))
         : h(
