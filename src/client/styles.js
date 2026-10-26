@@ -47,14 +47,16 @@ export const CSS = `
 /* The rule list scrolls inside the panel; the add button sits under it, in flow. */
 .da-rules { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding-right: 2px; }
 .da-rules__add { align-self: flex-start; flex: 0 0 auto; }
-/* Persona controls are four explicit rows: primary actions, list, file actions, save. */
+/* Persona controls are four explicit vertical rows: primary actions, list, file actions, save. */
 .da-persona-toolbar { display: flex; flex-direction: column; gap: 8px; }
-.da-persona-toolbar__row { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 4px; }
+.da-persona-toolbar__row { align-items: stretch; display: flex; flex-direction: column; gap: 4px; }
 .da-persona-toolbar__row--list { display: flex; flex-direction: column; min-width: 0; }
 .da-persona-toolbar__row--save { align-items: flex-start; }
-.da-role-preset-control { align-items: center; display: inline-flex; gap: 4px; }
-.da-role-preset-control__icon { align-items: center; display: inline-flex; font-size: 16px; justify-content: center; line-height: 1; }
-.da-role-preset-control .da-role-presets { min-width: 150px; }
+.da-role-preset-menu { position: relative; width: max-content; }
+.da-role-preset-menu__popup { background: var(--da-surface, Canvas); border: 1px solid rgba(127,127,127,.35); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); display: flex; flex-direction: column; left: 0; min-width: 180px; padding: 4px; position: absolute; top: calc(100% + 4px); z-index: 20; }
+.da-role-preset-menu__item { background: transparent; border: 0; border-radius: 6px; color: inherit; cursor: pointer; font: inherit; padding: 6px 8px; text-align: left; }
+.da-role-preset-menu__item:hover, .da-role-preset-menu__item:focus-visible { background: rgba(127,127,127,.12); }
+.da-role-preset-menu .da-button--square { height: 30px; min-width: 30px; padding: 0; width: 30px; }
 .da-list__title { font-size: 13px; font-weight: 600; margin: 0; padding: 4px 2px; }
 .da-list { border: 1px solid rgba(127,127,127,.25); border-radius: 0 0 10px 10px; border-top: none; display: flex; flex-direction: column; min-height: 96px; max-height: 150px; overflow: auto; width: 100%; }
 .da-list__empty { padding: 8px; }

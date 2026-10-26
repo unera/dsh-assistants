@@ -58,6 +58,52 @@ const iconButton = (glyph, title, onClick, extra = {}) =>
     glyph
   );
 
+function RolePresetMenu({ t, presets, disabled, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const choose = (key) => {
+    setOpen(false);
+    onSelect(key);
+  };
+  const title = t('persona.rolePreset');
+  return h(
+    'div',
+    { className: 'da-role-preset-menu' },
+    h(
+      'button',
+      {
+        type: 'button',
+        className: 'da-button da-button--icon da-button--square',
+        title,
+        'aria-label': title,
+        'aria-haspopup': 'menu',
+        'aria-expanded': open ? 'true' : 'false',
+        disabled,
+        onClick: () => setOpen((value) => !value)
+      },
+      '☷'
+    ),
+    open
+      ? h(
+          'div',
+          { className: 'da-role-preset-menu__popup', role: 'menu' },
+          presets.map((preset) =>
+            h(
+              'button',
+              {
+                key: preset.key,
+                type: 'button',
+                className: 'da-role-preset-menu__item',
+                role: 'menuitem',
+                onClick: () => choose(preset.key)
+              },
+              preset.name
+            )
+          )
+        )
+      : null
+  );
+}
+
 /** The import/export glyph, the same drawing dsh-agent-profiles uses. */
 function PageArrow({ direction = 'in' }) {
   const out = direction === 'out';
@@ -730,25 +776,12 @@ export function PersonaScreen(props) {
         'div',
         { className: 'da-persona-toolbar__row da-persona-toolbar__row--primary' },
         iconButton('+', t('common.add'), add),
-        h(
-          'label',
-          { className: 'da-role-preset-control', title: t('persona.rolePreset') },
-          h('span', { className: 'da-role-preset-control__icon', 'aria-hidden': 'true' }, '☷'),
-          h(
-            'select',
-            {
-              className: 'da-input da-role-presets',
-              value: '',
-              'aria-label': t('persona.rolePreset'),
-              onChange: (event) => {
-                applyRolePreset(event.target.value);
-                event.target.value = '';
-              }
-            },
-            h('option', { value: '' }, t('persona.rolePreset')),
-            ...rolePresets(uiLanguage(t)).map((preset) => h('option', { key: preset.key, value: preset.key }, preset.name))
-          )
-        ),
+        h(RolePresetMenu, {
+          t,
+          presets: rolePresets(uiLanguage(t)),
+          disabled: false,
+          onSelect: applyRolePreset
+        }),
         iconButton('✕', t('common.remove'), remove, { disabled: current === null })
       ),
       h(

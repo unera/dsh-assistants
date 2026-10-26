@@ -52,7 +52,11 @@ test('persona toolbar has four rows and top-aligned save', () => {
   assert.match(page, /da-persona-toolbar__row--list/);
   assert.match(page, /da-persona-toolbar__row--files/);
   assert.match(page, /da-persona-toolbar__row--save/);
-  assert.match(styles, /\.da-persona-toolbar__row--save \{ align-items: flex-start;/);
-  assert.match(page, /da-role-preset-control__icon/);
+  assert.match(styles, /\.da-persona-toolbar__row \{ align-items: stretch; display: flex; flex-direction: column;/);
+  assert.match(styles, /\.da-role-preset-menu \{ position: relative;/);
+  assert.match(page, /className: 'da-button da-button--icon da-button--square'/);
+  assert.match(page, /aria-haspopup': 'menu'/);
+  assert.doesNotMatch(page, /da-role-preset-control__icon/);
+  assert.doesNotMatch(page, /<option/);
   assert.doesNotMatch(page, /iconButton\('↺', t\('common\.restore'/);
 });
