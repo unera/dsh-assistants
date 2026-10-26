@@ -569,3 +569,38 @@ test('a session-<uuid> binding is found when the agent carries the bare uuid', (
   const rendered = plugin.promptFor('1234', { id: '1234' });
   assert.match(rendered.text, /Твоё имя — Ада/);
 });
+
+test('an explicit "none" in the pickers leaves the section empty, rules notwithstanding', () => {
+  const { home, store } = storeWith(
+    stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-kesha' }], users: [{ transport: 'web', assign: 'u-unera' }] } })
+  );
+  store.setSession('session-none', { assistant: null, user: null, source: 'picker', none: true });
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const rendered = plugin.promptFor('session-none', { id: 'session-none' });
+  // Only the fixed guidance block may remain; no persona, no user, no memory.
+  assert.doesNotMatch(rendered.text, /Твоё имя/);
+  assert.doesNotMatch(rendered.text, /Имя —/);
+  assert.equal(rendered.text.includes('Кеша'), false, 'the web rule did not fill the gap');
+});
+
+test('an explicit picker choice beats a rule that says otherwise', () => {
+  const { home, store } = storeWith(
+    stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-ada' }], users: [{ transport: 'web', assign: 'u-marish' }] } })
+  );
+  store.setSession('session-picked', { assistant: 'a-kesha', user: 'u-unera', source: 'picker' });
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const rendered = plugin.promptFor('session-picked', { id: 'session-picked' });
+  assert.match(rendered.text, /Твоё имя — Кеша/);
+  assert.match(rendered.text, /Имя — UNera/);
+  assert.doesNotMatch(rendered.text, /Ада/);
+});
+
+test('with nothing chosen the rules still decide', () => {
+  const { home, store } = storeWith(
+    stateWith({ rules: { assistants: [{ transport: 'web', assign: 'a-ada' }], users: [{ transport: 'web', assign: 'u-marish' }] } })
+  );
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const rendered = plugin.promptFor('session-fresh', { id: 'session-fresh' });
+  assert.match(rendered.text, /Твоё имя — Ада/);
+  assert.match(rendered.text, /Имя — Мариш/);
+});

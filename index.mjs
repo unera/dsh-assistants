@@ -316,11 +316,16 @@ export function createPlugin(config = {}, deps = {}) {
     // of the session id before falling back to the rules for a plain web session.
     // A stored binding always wins over a rule: the rule would answer for the web in
     // general, and we would never reach the second spelling of the same id.
-    const bindingKey = boundKey ?? keys.find((key) => {
-      const entry = store.state.sessions[key];
-      return entry !== undefined && (entry.assistant !== undefined || entry.user !== undefined);
-    });
-    if (bindingKey !== undefined) {
+    const isBinding = (entry) =>
+      entry !== undefined && (entry.assistant !== undefined || entry.user !== undefined || entry.none === true);
+    // A picker choice of "<нет>" is a decision: the section stays empty, rules do not
+    // apply, and there is no fallback.
+    const explicitNoneKey = keys.find((key) => store.state.sessions[key]?.none === true);
+    const bindingKey = boundKey ?? keys.find((key) => isBinding(store.state.sessions[key]));
+    if (explicitNoneKey !== undefined) {
+      resolved = { assistant: null, user: null, transport: 'web' };
+      source = 'picker';
+    } else if (bindingKey !== undefined) {
       resolved = resolver.forSession(bindingKey);
       source = store.state.sessions[bindingKey]?.source ?? 'binding';
     } else {

@@ -78,7 +78,10 @@ export function AssistantsPicker(props) {
     setBusy(true);
     setError(null);
     try {
-      await setSession(sessionId, { ...patch, source: 'picker' });
+      // Choosing "<нет>" records the decision explicitly; the host then keeps the
+      // section empty instead of letting a rule fill the gap.
+      const none = patch.assistant === null && patch.user === null;
+      await setSession(sessionId, { ...patch, source: 'picker', ...(none ? { none: true } : {}) });
       await reload();
     } catch (failure) {
       setError(failure?.message ?? String(failure));
@@ -88,7 +91,8 @@ export function AssistantsPicker(props) {
   };
 
   const optionsFor = (list) => [
-    h('option', { key: '__none', value: '' }, t ? t('common.none') : '—'),
+    // "<нет>" is a real choice, not an empty field: the session then has no pair at all.
+    h('option', { key: '__none', value: '' }, t ? t('composer.none') : '—'),
     ...list.map((entry) => h('option', { key: entry.id, value: entry.id }, personaLabel(entry) || entry.id))
   ];
 
@@ -107,7 +111,7 @@ export function AssistantsPicker(props) {
               className: 'da-composer__select',
               value: assistantId,
               disabled: busy || sessionId === '',
-              onChange: (event) => apply({ assistant: event.target.value })
+              onChange: (event) => apply({ assistant: event.target.value === '' ? null : event.target.value })
             },
             optionsFor(data.assistants)
           )
@@ -124,7 +128,7 @@ export function AssistantsPicker(props) {
               className: 'da-composer__select',
               value: userId,
               disabled: busy || sessionId === '',
-              onChange: (event) => apply({ user: event.target.value })
+              onChange: (event) => apply({ user: event.target.value === '' ? null : event.target.value })
             },
             optionsFor(data.users)
           )

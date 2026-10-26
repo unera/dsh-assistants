@@ -610,3 +610,23 @@ test('the prompt route renders through the same function as the section', async 
   const diag = await call(routes.handler, 'GET', '/__as/diag');
   assert.equal(diag.json.lastRender.session, 's-1');
 });
+
+test('the session route records an explicit "no pair" and resolve says bound', async () => {
+  const { routes, store } = resolveHarness();
+  const answer = await call(routes.handler, 'POST', '/__as/session', {
+    session: 's-none',
+    assistant: null,
+    user: null,
+    none: true,
+    source: 'picker'
+  });
+  assert.equal(answer.status, 200);
+  assert.equal(store.state.sessions['s-none'].none, true);
+  assert.equal(store.state.sessions['s-none'].source, 'picker');
+
+  const resolved = await call(routes.handler, 'GET', '/__as/resolve?session=s-none');
+  assert.equal(resolved.json.bound, true, 'a decision of "none" is still a decision');
+  assert.equal(resolved.json.source, 'picker');
+  assert.equal(resolved.json.assistant, null);
+  assert.equal(resolved.json.user, null);
+});
