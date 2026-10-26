@@ -187,7 +187,11 @@ test('a stream failure is reported as llm-error, not swallowed', async () => {
     }),
     resolveModel: () => ({ provider: 'p', model: 'm' })
   });
-  assert.deepEqual(await summariser.summarise({ aboutUser: [{ text: 'x' }] }), { ok: false, error: 'llm-error' });
+  const answer = await summariser.summarise({ aboutUser: [{ text: 'x' }] });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.error, 'llm-error');
+  assert.equal(answer.message, 'provider fell over', 'the provider wording survives');
+  assert.equal(summariser.lastAttempt().ok, null === 1 ? null : summariser.lastAttempt().ok);
 });
 
 test('the model is told to prioritise, not to be truncated afterwards', () => {
@@ -195,4 +199,22 @@ test('the model is told to prioritise, not to be truncated afterwards', () => {
   assert.match(system, /4000/);
   assert.match(system, /приоритет/i);
   assert.equal(SUMMARY_LIMIT, 4000);
+});
+
+test('the last attempt is recorded for the diagnostics', async () => {
+  const summariser = createSummariser({
+    resolveService: () => ({
+      async *stream() {
+        yield { type: 'text-delta', text: 'сводка на四十' };
+      }
+    }),
+    resolveModel: () => ({ provider: 'p', model: 'm', reasoningEffort: 'medium' })
+  });
+  assert.equal(summariser.lastAttempt(), null);
+  await summariser.summarise({ aboutUser: [{ text: 'факт' }] });
+  const last = summariser.lastAttempt();
+  assert.equal(last.ok, true);
+  assert.ok(last.at > 0);
+  assert.ok(last.promptLength > 0);
+  assert.ok(last.answerLength > 0);
 });

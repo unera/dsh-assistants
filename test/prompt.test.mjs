@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { renderPrompt, SECTION_TITLES, DEFAULT_LIMIT } from '../lib/prompt.mjs';
+import {
+  DEFAULT_LIMIT,
+  MEMORY_LIMIT,
+  PERSONA_LIMIT,
+  SECTION_TITLES,
+  renderPrompt
+} from '../lib/prompt.mjs';
 import { aboutUserKey, forUserKey, kindOfTarget, memoriesFor, pairKeys } from '../lib/memory.mjs';
 import { storeWith, stateWith } from './helpers.mjs';
 
@@ -44,19 +50,46 @@ test('nothing at all renders the empty string', () => {
   assert.match(renderPrompt({}).text, /как вести память/, 'and the guidance alone is still a prompt');
 });
 
-test('over the limit, the tail is dropped and the loss is reported', () => {
-  const big = 'x'.repeat(DEFAULT_LIMIT);
+test('over the total limit, memory gives way and the personas stay', () => {
+  const big = 'x'.repeat(PERSONA_LIMIT);
   const { text, droppedSections, truncated } = renderPrompt({
     assistant: { ...kesha, prompt: big },
     user: unera,
-    aboutUser: [{ text: 'a'.repeat(500) }],
-    forUser: [{ text: 'b'.repeat(500) }],
-    limit: 1500
+    aboutUser: [{ text: 'a'.repeat(2000) }],
+    forUser: [{ text: 'b'.repeat(2000) }],
+    limit: 2500
   });
   assert.equal(truncated, true);
-  assert.ok(droppedSections.length > 0);
-  assert.ok(text.length <= 1500, `rendered ${text.length} chars`);
+  assert.ok(droppedSections.includes('memory'));
+  assert.ok(text.length <= 2500, `rendered ${text.length} chars`);
   assert.match(text, /# кто ты/, 'the persona survives, memory is what gets cut');
+});
+
+test('personas are capped at 2000 and the memory is not touched', () => {
+  const long = Array.from({ length: 600 }, (_, i) => `слово${i}.`).join(' ');
+  const rendered = renderPrompt({
+    assistant: { name: 'Кеша', prompt: long },
+    aboutUser: [{ text: 'факт-маркер' }]
+  });
+  assert.equal(rendered.truncated, true);
+  assert.ok(rendered.droppedSections.includes('persona'));
+  assert.match(rendered.text, /факт-маркер/, 'memory stays');
+  const personaPart = rendered.text.split('# о том, с кем ты общаешься')[0];
+  assert.ok(personaPart.length <= PERSONA_LIMIT + 40, `persona part ${personaPart.length}`);
+});
+
+test('memory is capped at 4000 even when the personas are short', () => {
+  const rows = Array.from({ length: 600 }, (_, i) => ({ text: `факт номер ${i}` }));
+  const rendered = renderPrompt({ assistant: { name: 'Кеша' }, aboutUser: rows });
+  assert.equal(rendered.truncated, true);
+  assert.ok(rendered.text.length <= MEMORY_LIMIT + 400, `rendered ${rendered.text.length}`);
+  assert.doesNotMatch(rendered.text, /факт номер 599/);
+});
+
+test('the whole section never exceeds the configured cap', () => {
+  const rows = Array.from({ length: 800 }, (_, i) => ({ text: `факт ${i}` }));
+  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'x'.repeat(1900) }, aboutUser: rows });
+  assert.ok(rendered.length <= DEFAULT_LIMIT, `rendered ${rendered.length}`);
 });
 
 test('own pair memory comes after the parent pair, so it reads as weightier', () => {
