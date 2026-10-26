@@ -11,10 +11,10 @@
 //   conversation.chat.node      the assistant's name and icon above a turn
 
 import { createElement as h } from 'react';
-import { AssistantsPicker } from './composer.js';
 import { AssistantsPage, PersonaScreen } from './page.js';
+import { AssistantsPicker } from './composer.js';
 import { PageBoundary } from './boundary.js';
-import { createTurnHead, resolveOfficialNode } from './head.js';
+import { createTurnHead, nodeKey, resolveOfficialNode } from './head.js';
 import { DICTIONARIES, NS } from './locales.js';
 import { mountStyle } from './styles.js';
 import { safeMount as safeMountRaw, watchComposerSlot, watchSlotEntry } from './mounting.js';
@@ -25,12 +25,14 @@ export { safeMount, pickComposerSlot, COMPOSER_SLOTS } from './mounting.js';
 export { innerPanel } from './format.js';
 export {
   CONDITION_FIELDS,
+  ICONS,
   botOptions,
   buildSavePayload,
   moveItem,
   parseChatLink,
   pickerMode,
   removeItem,
+  randomIcon,
   transportOptions,
   validateRuleDraft,
   visibleConditions
@@ -160,7 +162,6 @@ export function apply(ctx) {
       });
       if (ok) {
         composerMounted = name;
-        mounted.push(name);
         // Report again: the first beacon went out before the slot existed.
         hooks.report?.();
       } else {
@@ -182,7 +183,7 @@ export function apply(ctx) {
       watchSlotEntry({
         ctx,
         slot: 'conversation.chat.node',
-        accept: (entry) => entry?.options?.key === key,
+        accept: (entry) => nodeKey(entry) === key,
         warn: (message) => {
           // eslint-disable-next-line no-console
           console.warn(`[dsh-assistants] ${message}`);

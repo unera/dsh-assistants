@@ -117,7 +117,7 @@ test('the built bundle applies on a host that lacks the composer slot', () => {
   assert.ok(names.length >= 1);
 });
 
-test('the built bundle leaves the host composer controls untouched', () => {
+test('the built bundle mounts pickers beside the host composer controls', () => {
   const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
   const ctx = fakeCtx({
     slots: ['settings.section', 'sidebar.panellist', 'main', 'conversation.input.dock', 'conversation.chat.node']
@@ -126,7 +126,7 @@ test('the built bundle leaves the host composer controls untouched', () => {
 
   const ids = ctx.registered.map((entry) => entry.id ?? `${entry.name}:${entry.key}`);
   assert.ok(ids.includes('dsh-assistants'), 'settings page');
-  assert.equal(ids.includes('dsh-assistants-pickers'), false, 'custom composer pickers are temporarily disabled');
+  assert.ok(ids.includes('dsh-assistants-pickers'), 'custom composer pickers mount in the safe composer slot');
   assert.ok(ids.includes('conversation.chat.node:turn-process'), 'assistant header');
   assert.ok(ids.includes('conversation.chat.node:user'), 'user header');
   assert.equal(
@@ -212,7 +212,7 @@ test('the bundle exports named bindings only, with inject as an array', () => {
   assert.equal('default' in exports, false, 'the module object has no default');
 });
 
-test('the beacon reports that custom pickers are disabled', async () => {
+test('the beacon reports the mounted custom pickers', async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
@@ -227,10 +227,10 @@ test('the beacon reports that custom pickers are disabled', async () => {
     const { warnings } = captureWarnings(() => exports.apply(ctx));
     const beacon = calls.find((call) => call.url.endsWith('/__as/client-report'));
     assert.ok(beacon, 'a report was sent');
-    assert.equal(beacon.body.composer.found, null);
-    assert.equal(beacon.body.mounted.includes('conversation.input.dock'), false);
-    assert.deepEqual(beacon.body.composer.tried, []);
-    assert.equal(beacon.body.composer.attempts, 0);
+    assert.equal(beacon.body.composer.found, 'conversation.input.dock');
+    assert.equal(beacon.body.mounted.includes('conversation.input.dock'), true);
+    assert.ok(beacon.body.composer.tried.includes('conversation.input.dock'));
+    assert.equal(beacon.body.composer.attempts, 1);
     assert.deepEqual(warnings, []);
   } finally {
     globalThis.fetch = originalFetch;
