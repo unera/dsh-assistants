@@ -180,7 +180,9 @@ export function visibleConditions(transport) {
  * with the same string.
  */
 export function transportOptions(bots = []) {
-  const rows = [{ value: '', labelKey: 'common.none' }];
+  // The empty value means "any transport", not "none": a rule without a transport
+  // condition matches every transport.
+  const rows = [{ value: '', labelKey: 'transport.any' }];
   for (const value of HOST_TRANSPORTS) rows.push({ value, labelKey: `transport.${value}` });
   for (const value of configuredChannels(bots)) {
     const channel = channelOf(value);
@@ -488,4 +490,26 @@ export function botOptions(bots, transport) {
   return (Array.isArray(bots) ? bots : [])
     .filter((bot) => (typeof bot?.channel === 'string' ? bot.channel : '') === channel)
     .map((bot) => ({ value: bot.id, label: bot.label ?? bot.id }));
+}
+
+/**
+ * Decide where the bot list comes from.
+ *
+ * The state route normally carries it; when it does not (an older host, or a state
+ * cached before the bots were configured) the page asks `/__as/bots` once.
+ *
+ * @param {object} stateBots `state.bots` as the host sent it, maybe undefined
+ * @param {object} fallback `{bots, available}` from the dedicated route, if any
+ * @returns {{bots: object[], available: boolean, needsRequest: boolean}}
+ */
+export function botsForState(stateBots, fallback = null) {
+  const fromState = Array.isArray(stateBots?.bots) ? stateBots.bots : [];
+  if (fromState.length > 0) {
+    return { bots: fromState, available: stateBots?.available !== false, needsRequest: false };
+  }
+  const extra = Array.isArray(fallback?.bots) ? fallback.bots : [];
+  if (extra.length > 0) {
+    return { bots: extra, available: fallback?.available !== false, needsRequest: false };
+  }
+  return { bots: [], available: false, needsRequest: true };
 }

@@ -23,11 +23,12 @@ import {
   restoreFromTemplate,
   showsMessageLink,
   botOptions,
+  botsForState,
   transportOptions,
   validateRuleDraft,
   visibleConditions
 } from './format.js';
-import { save } from './api.js';
+import { getBots, save } from './api.js';
 import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
@@ -425,7 +426,7 @@ function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChang
           value: draft.bot_id ?? '',
           onChange: (event) => commit({ ...draft, bot_id: event.target.value })
         },
-        h('option', { value: '' }, t('common.none')),
+        h('option', { value: '' }, t('rule.anyBot')),
         ...options.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
         // A rule saved earlier may point at a bot that is gone; keep it visible
         // rather than silently turning the rule into something else.
@@ -549,13 +550,21 @@ export function AssistantsPage(props) {
   const [users, setUsers] = useState(null);
   const [rules, setRules] = useState(null);
   const [status, setStatus] = useState(null);
+  const [extraBots, setExtraBots] = useState([]);
+  const [extraBotsAvailable, setExtraBotsAvailable] = useState(false);
 
   const assistantsView = assistants ?? data.assistants;
   const usersView = users ?? data.users;
   const rulesView = rules ?? data.rules;
   const template = state?.template ?? null;
-  const bots = Array.isArray(state?.bots?.bots) ? state.bots.bots : [];
-  const botsAvailable = state?.bots?.available === true;
+  // The bot list makes the transport list real and `bot_id` pickable. It normally
+  // arrives with the state; if it does not, ask the dedicated route rather than
+  // silently showing only web and cron.
+  const botSource = botsForState(state?.bots, { bots: extraBots, available: extraBotsAvailable });
+  const bots = botSource.bots;
+  const botsAvailable = botSource.available;
+  const stateBots = Array.isArray(state?.bots?.bots) ? state.bots.bots : [];
+  const stateBotsAvailable = state?.bots?.available === true;
 
   const personaById = useMemo(() => {
     const map = new Map();
@@ -640,6 +649,35 @@ export function AssistantsPage(props) {
     clearStatus();
     setRules(next);
   };
+
+  // The transport and bot lists are derived from whatever `/__as/state` last said, so
+  // a page opened before a bot was configured would keep showing the old set. Refetch
+  // on every tab switch and when the window comes back into focus.
+  // Only when the state came without a usable list: one extra request, not two.
+  useEffect(() => {
+    if (stateBotsAvailable && stateBots.length > 0) return undefined;
+    let alive = true;
+    getBots()
+      .then((answer) => {
+        if (!alive || answer === null) return;
+        setExtraBots(Array.isArray(answer.bots) ? answer.bots : []);
+        setExtraBotsAvailable(answer.available === true);
+      })
+      .catch(() => {
+        // The hint in the rule form already explains an empty list.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [stateBotsAvailable, stateBots.length, state]);
+
+  useEffect(() => {
+    reload();
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
+    const onFocus = () => reload();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [tab, reload]);
 
   // After every hook on purpose. Returning before the `useEffect` above meant the
   // first render (no data yet) ran fewer hooks than the second — React throws on that,

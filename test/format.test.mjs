@@ -17,6 +17,7 @@ import {
   restoreFromTemplate,
   CHANNELS,
   botOptions,
+  botsForState,
   channelOf,
   transportsFor,
   showsMessageLink,
@@ -255,7 +256,7 @@ test('every transport option is unique and has its own label', () => {
   const labels = options.map((row) => row.labelKey);
   assert.equal(new Set(labels).size, labels.length, 'no duplicate labels either');
   assert.deepEqual(values, ['', 'web', 'cron', 'im:telegram']);
-  assert.deepEqual(labels, ['common.none', 'transport.web', 'transport.cron', 'transport.telegram']);
+  assert.deepEqual(labels, ['transport.any', 'transport.web', 'transport.cron', 'transport.telegram']);
 });
 
 test('the channel table knows every channel dsh-im ships and declares no availability', () => {
@@ -330,6 +331,29 @@ test('bots of other channels, or of no channel, are not offered', () => {
   assert.deepEqual(botOptions([], 'im:telegram'), []);
 });
 
-test('an empty bot list leaves only "no transport" and the host transports', () => {
+test('an empty bot list leaves only "any transport" and the host transports', () => {
   assert.deepEqual(transportOptions([]).map((row) => row.value), ['', 'web', 'cron']);
+});
+
+test('a state without bots asks the dedicated route once, and uses the answer', () => {
+  const empty = botsForState({ available: false, bots: [] }, null);
+  assert.deepEqual(empty, { bots: [], available: false, needsRequest: true });
+
+  const missing = botsForState(undefined, null);
+  assert.equal(missing.needsRequest, true);
+
+  const answered = botsForState({ available: false, bots: [] }, {
+    available: true,
+    bots: [{ id: 'telegram_1', channel: 'telegram', label: 'Кеша (telegram)' }]
+  });
+  assert.equal(answered.needsRequest, false);
+  assert.equal(answered.available, true);
+  assert.deepEqual(transportsFor(answered.bots), ['web', 'cron', 'im:telegram'], 'Telegram appears in the select');
+});
+
+test('a state that already carries bots does not need a second request', () => {
+  const state = { available: true, bots: [{ id: 'telegram_1', channel: 'telegram' }] };
+  const source = botsForState(state, null);
+  assert.equal(source.needsRequest, false);
+  assert.deepEqual(source.bots, state.bots);
 });

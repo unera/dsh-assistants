@@ -320,6 +320,7 @@ export function createPlugin(config = {}, deps = {}) {
       if (bots === null) {
         bots = createBotDirectory({
           log,
+          home: settings.home,
           resolveService: () => captured.dshIm
         });
       }

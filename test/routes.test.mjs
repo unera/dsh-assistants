@@ -167,3 +167,32 @@ test('the client report keeps the real error kind and the context keys', async (
   assert.equal(failed.stack, 'at apply');
   assert.deepEqual(diag.json.client.context, ['effect', 'slots', 'locale']);
 });
+
+test('the state route carries the bot list, like /__as/bots does', async () => {
+  const { home, store } = storeWith(stateWith());
+  const identity = createIdentityResolver({ home, log: memoryLog(), dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log: memoryLog() });
+  const botDirectory = {
+    list: async () => ({
+      available: true,
+      bots: [
+        { id: 'telegram_3037d8760e6c374ca9c3eacd', channel: 'telegram', label: 'DSH Assistant (telegram)' },
+        { id: 'telegram_fc1c8555661d95141ea6b56d', channel: 'telegram', label: 'Ада (telegram)' }
+      ]
+    })
+  };
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log: memoryLog(),
+    bots: () => botDirectory
+  });
+
+  const state = await call(routes.handler, 'GET', '/__as/state');
+  assert.equal(state.json.bots.available, true);
+  assert.equal(state.json.bots.bots.length, 2, 'the page can build its transport list from here');
+
+  const bots = await call(routes.handler, 'GET', '/__as/bots');
+  assert.deepEqual(bots.json.bots, state.json.bots.bots, 'both routes agree');
+});

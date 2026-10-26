@@ -25,6 +25,7 @@ async function request(path, options = {}) {
 }
 
 export const getState = () => request('/state');
+export const getBots = () => request('/bots');
 export const getDiag = (sessionId) =>
   request(sessionId ? `/diag?session=${encodeURIComponent(sessionId)}` : '/diag');
 export const save = (payload) => request('/save', { method: 'POST', body: JSON.stringify(payload) });
