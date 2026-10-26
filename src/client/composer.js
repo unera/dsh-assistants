@@ -6,13 +6,13 @@
 // pretending to work — a picker that saves nowhere is worse than no picker.
 
 import { createElement as h, useEffect, useState } from 'react';
-import { personaLabel, pickerMode, sessionChoice } from './format.js';
+import { personaLabel, pickerMode, pickerValue, PICKER_NONE, sessionChoice } from './format.js';
 import { getResolve, getSessionInfo, setSession } from './api.js';
 import { pickState, usePluginState } from './hooks.js';
 
 function HeroPicker({ t, kind, current, options, disabled, onChange }) {
   const [open, setOpen] = useState(false);
-  const currentLabel = current === '' ? (t ? t('composer.none') : 'нет') : current;
+  const currentLabel = options.find((option) => option.value === current)?.label ?? (t ? t('composer.none') : 'нет');
   const choose = (value) => {
     setOpen(false);
     onChange(value);
@@ -154,19 +154,18 @@ export function AssistantsPicker(props) {
       return String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), 'ru');
     });
 
-  const optionsFor = (list, current) => [
-    // "<нет>" is a real choice, not an empty field: the session then has no pair at all.
-    h('option', { key: '__none', value: '' }, t ? t('composer.none') : 'нет'),
+  const optionsFor = (kind, list, current) => [
+    h('option', { key: PICKER_NONE[kind], value: PICKER_NONE[kind] }, t ? t('composer.none') : 'нет'),
     ...ordered(list, current).map((entry) =>
       h('option', { key: entry.id, value: entry.id }, personaLabel(entry) || entry.id)
     )
   ];
 
-  const assistantOptions = optionsFor(data.assistants, assistantId).map((option) => ({
+  const assistantOptions = optionsFor('assistant', data.assistants, assistantId).map((option) => ({
     value: option.props.value,
     label: option.props.children
   }));
-  const userOptions = optionsFor(data.users, userId).map((option) => ({
+  const userOptions = optionsFor('user', data.users, userId).map((option) => ({
     value: option.props.value,
     label: option.props.children
   }));
@@ -182,7 +181,7 @@ export function AssistantsPicker(props) {
           current: assistantId,
           options: assistantOptions,
           disabled: busy || sessionId === '',
-          onChange: (value) => apply({ assistant: value === '' ? null : value })
+          onChange: (value) => apply({ assistant: pickerValue(value, 'assistant') })
         }),
     mode === 'read'
       ? h('span', { className: 'da-composer__static' }, personaLabel(chosenUser) || (t ? t('composer.none') : 'нет'))
@@ -192,7 +191,7 @@ export function AssistantsPicker(props) {
           current: userId,
           options: userOptions,
           disabled: busy || sessionId === '',
-          onChange: (value) => apply({ user: value === '' ? null : value })
+          onChange: (value) => apply({ user: pickerValue(value, 'user') })
         }),
     error === null ? null : h('span', { className: 'da-composer__error' }, error)
   );

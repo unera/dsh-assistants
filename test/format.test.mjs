@@ -12,6 +12,7 @@ import {
   exportPayload,
   innerPanel,
   pickerMode,
+  PICKER_NONE,
   sessionChoice,
   editMemoryRow,
   memoryPayload,
@@ -163,8 +164,10 @@ test('a fresh persona id does not collide with the taken ones', () => {
   }
 });
 
-test('a persona label shows the icon when there is one', () => {
-  assert.equal(personaLabel({ id: 'a-1', name: 'Кеша', icon: '🦜' }), '🦜 Кеша');
+test('picker labels use persona name and icon, never the id', () => {
+  const label = personaLabel({ id: 'a-1', name: 'Кеша', icon: '🦜' });
+  assert.equal(label, '🦜 Кеша');
+  assert.equal(label.includes('a-1'), false);
   assert.equal(personaLabel({ id: 'a-1', name: 'Кеша' }), 'Кеша');
   assert.equal(personaLabel(null), '');
 });
@@ -479,12 +482,12 @@ test('the three inner panels are chosen one at a time, in order', () => {
   assert.equal(innerPanel('memory', true), 'details', 'a virtual user has no tabs');
 });
 
-test('an explicit null choice stays empty independently from the preset', () => {
-  const session = { assistant: null, user: 'u-1' };
-  assert.equal(sessionChoice(session, 'assistant', 'a-preset'), '');
-  assert.equal(sessionChoice(session, 'user', 'u-preset'), 'u-1');
-  assert.equal(sessionChoice({ user: null }, 'assistant', 'a-preset'), 'a-preset');
-  assert.equal(sessionChoice({ assistant: null }, 'user', 'u-preset'), 'u-preset');
+test('sentinel choices stay empty independently from the preset', () => {
+  assert.equal(sessionChoice({ noneAssistant: true, user: 'u-1' }, 'assistant', 'a-preset'), PICKER_NONE.assistant);
+  assert.equal(sessionChoice({ noneAssistant: true, user: 'u-1' }, 'user', 'u-preset'), 'u-1');
+  assert.equal(sessionChoice({ noneUser: true, assistant: 'a-1' }, 'assistant', 'a-preset'), 'a-1');
+  assert.equal(sessionChoice({ noneUser: true, assistant: 'a-1' }, 'user', 'u-preset'), PICKER_NONE.user);
+  assert.equal(sessionChoice({ none: true }, 'assistant', 'a-preset'), PICKER_NONE.assistant);
 });
 
 test('the composer pickers are editable until the conversation starts', () => {

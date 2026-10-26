@@ -125,7 +125,9 @@ test('GET /__as/diag explains one session', async () => {
   assert.equal(answer.status, 200);
   assert.equal(answer.json.session.transport, 'im:telegram');
   assert.equal(answer.json.session.assistant.id, 'a-kesha');
+  assert.equal(answer.json.session.assistant.icon, '🦜');
   assert.equal(answer.json.session.user.id, 'u-marish', 'sender rule wins over the bot rule');
+  assert.equal('icon' in answer.json.session.user, true);
   assert.equal(answer.json.session.userRule.ruleIndex, 1);
 });
 
@@ -629,4 +631,27 @@ test('the session route records an explicit "no pair" and resolve says bound', a
   assert.equal(resolved.json.source, 'picker');
   assert.equal(resolved.json.assistant, null);
   assert.equal(resolved.json.user, null);
+});
+
+test('sentinel picker ids persist independent empty axes through session and resolve', async () => {
+  const { routes, store } = resolveHarness();
+  const assistant = await call(routes.handler, 'POST', '/__as/session', {
+    session: 's-sentinel', assistant: 'a-none', user: 'u-unera', source: 'picker'
+  });
+  assert.equal(assistant.status, 200);
+  assert.equal(store.state.sessions['s-sentinel'].noneAssistant, true);
+  assert.equal(store.state.sessions['s-sentinel'].user, 'u-unera');
+  const first = await call(routes.handler, 'GET', '/__as/resolve?session=s-sentinel');
+  assert.equal(first.json.assistant, null);
+  assert.equal(first.json.user, 'u-unera');
+
+  const user = await call(routes.handler, 'POST', '/__as/session', {
+    session: 's-sentinel', assistant: 'a-kesha', user: 'u-none', source: 'picker'
+  });
+  assert.equal(user.status, 200);
+  assert.equal(store.state.sessions['s-sentinel'].noneUser, true);
+  assert.equal(store.state.sessions['s-sentinel'].assistant, 'a-kesha');
+  const second = await call(routes.handler, 'GET', '/__as/resolve?session=s-sentinel');
+  assert.equal(second.json.assistant, 'a-kesha');
+  assert.equal(second.json.user, null);
 });

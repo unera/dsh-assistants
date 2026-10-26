@@ -631,13 +631,23 @@ export function pickerMode({ hasMessages = false, promptAttempted = false, unkno
   return 'edit';
 }
 
+/** Stable non-empty values used by the menu buttons for an explicit empty choice. */
+export const PICKER_NONE = Object.freeze({ assistant: 'a-none', user: 'u-none' });
+
 /**
  * Keep an explicit null session choice instead of falling back to the preset.
- * The empty string is the controlled <select> value for that explicit choice.
+ * The sentinel is non-empty so a menu item can be selected and persisted.
  */
 export function sessionChoice(session, key, fallback = null) {
-  if (session !== null && typeof session === 'object' && Object.prototype.hasOwnProperty.call(session, key)) {
-    return session[key] ?? '';
+  if (session !== null && typeof session === 'object') {
+    if (session.none === true || session[`none${key[0].toUpperCase()}${key.slice(1)}`] === true) {
+      return PICKER_NONE[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(session, key)) return session[key] ?? PICKER_NONE[key];
   }
   return fallback ?? '';
+}
+
+export function pickerValue(value, _key) {
+  return value;
 }
