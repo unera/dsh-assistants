@@ -56,6 +56,8 @@ export function normalizeConfig(raw = {}, env = process.env) {
   return {
     home,
     promptLimit: asPositiveInt(value.promptLimit, DEFAULT_LIMIT),
+    // The wording of the name lines in the prompt: ru, en or zh.
+    promptLanguage: typeof value.promptLanguage === 'string' && value.promptLanguage !== '' ? value.promptLanguage : 'ru',
     storeFile: typeof value.storeFile === 'string' && value.storeFile !== ''
       ? path.resolve(value.storeFile)
       : path.join(home, 'storages', 'dsh-assistants.json')
@@ -171,7 +173,8 @@ export function createPlugin(config = {}, deps = {}) {
       forUser: memories.forUser,
       parentAboutUser: memories.parentAboutUser,
       parentForUser: memories.parentForUser,
-      limit: settings.promptLimit
+      limit: settings.promptLimit,
+      language: settings.promptLanguage
     });
   }
 

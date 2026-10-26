@@ -113,3 +113,40 @@ test('a subagent with its own assistant reads the parent pair too, but not twice
   assert.deepEqual(samePair.parentAboutUser, [], 'the same pair is not repeated');
   store.stop();
 });
+
+test('the name is a field of its own, printed once before the text', () => {
+  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'Ты помощник.' } });
+  assert.equal(rendered.text.match(/Твоё имя — Кеша/g).length, 1);
+  assert.match(rendered.text, /Твоё имя — Кеша\n\nТы помощник\./);
+
+  const user = renderPrompt({ user: { name: 'UNera', prompt: 'Программист.' } });
+  assert.equal(user.text.match(/Имя — UNera/g).length, 1);
+  assert.match(user.text, /Имя — UNera\n\nПрограммист\./);
+});
+
+test('an empty name prints no line at all', () => {
+  const assistant = renderPrompt({ assistant: { name: '  ', prompt: 'Ты помощник.' } });
+  assert.doesNotMatch(assistant.text, /Твоё имя/);
+  assert.match(assistant.text, /Ты помощник\./);
+
+  const user = renderPrompt({ user: { name: '', prompt: '' } });
+  assert.equal(user.text, '', 'nothing left to render');
+});
+
+test('two assistants with the same prompt differ by name — Кеша and Ада', () => {
+  const prompt = 'Ты помощник.';
+  const kesha = renderPrompt({ assistant: { name: 'Кеша', prompt } });
+  const ada = renderPrompt({ assistant: { name: 'Ада', prompt } });
+  assert.notEqual(kesha.text, ada.text, 'the prompt alone must not be the only difference');
+  assert.match(kesha.text, /Кеша/);
+  assert.match(ada.text, /Ада/);
+  assert.doesNotMatch(kesha.text, /Ада/);
+  assert.doesNotMatch(ada.text, /Кеша/);
+});
+
+test('the name line is translated, ru by default', () => {
+  assert.match(renderPrompt({ assistant: { name: 'X', prompt: '' } }).text, /Твоё имя — X/);
+  assert.match(renderPrompt({ assistant: { name: 'X', prompt: '' }, language: 'en' }).text, /Your name is X/);
+  assert.match(renderPrompt({ assistant: { name: 'X', prompt: '' }, language: 'zh' }).text, /你的名字是 X/);
+  assert.match(renderPrompt({ assistant: { name: 'X', prompt: '' }, language: 'xx' }).text, /Твоё имя — X/);
+});
