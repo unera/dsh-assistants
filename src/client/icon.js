@@ -13,5 +13,3 @@ export function AssistantsPanelIcon() {
     h('path', { d: 'M15.4 15.2c2.6.2 4.6 2.2 4.6 4.4' })
   );
 }
-
-export default AssistantsPanelIcon;

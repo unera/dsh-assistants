@@ -170,3 +170,17 @@ test('a host without the sidebar still reports the failure, and stays alive', as
     globalThis.fetch = originalFetch;
   }
 });
+
+test('the bundle exports named bindings only, with inject as an array', () => {
+  const code = readFileSync(join(root, 'lib/client.js'), 'utf8');
+  // A default export would become `exports.default`, and the loader prefers it over
+  // the module object — which is how the plugin lost its `inject` declaration.
+  assert.equal(/index_default/.test(code), false, 'no default-export artefact');
+  assert.equal(/default:\s*\(\)\s*=>/.test(code), false, 'no `default` getter in the export table');
+  assert.match(code, /inject\s*=\s*\["slots",\s*"locale"\]/);
+
+  const exports = loadBundle((name) => (name === 'react' ? reactStub : {}));
+  assert.equal(typeof exports.apply, 'function');
+  assert.deepEqual(exports.inject, ['slots', 'locale']);
+  assert.equal('default' in exports, false, 'the module object has no default');
+});

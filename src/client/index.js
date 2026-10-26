@@ -201,4 +201,7 @@ export function apply(ctx) {
   }
 }
 
-export default Object.freeze({ apply, NS });
+// No default export on purpose: the loader takes `exports.default ?? exports`, and a
+// default object without `inject` made the host treat the plugin as undeclared —
+// `locale` and `slots` were then refused with "without inject". `dsh-skills` exports
+// named bindings only, and this file now does the same.
