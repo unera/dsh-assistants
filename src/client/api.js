@@ -60,3 +60,11 @@ export const refreshSummary = ({ assistant, user, kind }) =>
 
 /** Has this conversation started? Decides whether the composer pickers are editable. */
 export const getSessionInfo = (session) => request(`/session-info?session=${encodeURIComponent(session)}`);
+
+/** Which persona pair the rules give this (not yet existing) session. */
+export const getResolve = ({ session = '', transport = 'web' } = {}) => {
+  const params = new URLSearchParams();
+  if (session !== '') params.set('session', session);
+  else params.set('transport', transport);
+  return request(`/resolve?${params.toString()}`);
+};

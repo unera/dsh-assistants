@@ -93,11 +93,13 @@ test('the model receives markdown with both sections, rules first', async () => 
     resolveModel: () => ({ provider: 'p', model: 'm' })
   });
   await summariser.summarise({ forUser: [{ text: 'без воды' }], aboutUser: [{ text: 'любит краткость' }] });
+  assert.equal(sent.messages[0].role, 'system', 'the system prompt travels as a message');
+  assert.match(sent.messages[0].content, /сводк/i);
   assert.equal(
-    sent.messages[0].content,
+    sent.messages[1].content,
     '## прочие правила для ассистента\n- без воды\n\n## информация о пользователе\n- любит краткость'
   );
-  assert.match(sent.system, /сводк/i);
+  assert.equal('system' in sent, false, 'no separate system field');
   assert.equal(sent.maxTokens, 1400);
   assert.ok(sent.signal instanceof AbortSignal, 'the call is abortable');
   assert.deepEqual({ provider: sent.provider, model: sent.model }, { provider: 'p', model: 'm' });
@@ -173,7 +175,7 @@ test('the call carries a 90-second abort signal and the compaction token budget'
   });
   await summariser.summarise({ aboutUser: [{ text: 'факт' }] });
   assert.equal(seen.maxTokens, SUMMARY_MAX_TOKENS);
-  assert.equal(typeof seen.system, 'string');
+  assert.equal(seen.messages[0].role, 'system');
   assert.ok(seen.signal instanceof AbortSignal);
   assert.equal(seen.signal.aborted, false);
 });
@@ -191,7 +193,8 @@ test('a stream failure is reported as llm-error, not swallowed', async () => {
   const answer = await summariser.summarise({ aboutUser: [{ text: 'x' }] });
   assert.equal(answer.ok, false);
   assert.equal(answer.error, 'llm-error');
-  assert.equal(answer.message, 'provider fell over', 'the provider wording survives');
+  assert.match(answer.message, /^provider fell over/, 'the provider wording survives');
+  assert.match(answer.message, /tried p:m/, 'and the attempts are named');
   assert.equal(summariser.lastAttempt().ok, null === 1 ? null : summariser.lastAttempt().ok);
 });
 
@@ -233,7 +236,7 @@ test('a huge input is split into batches, each within the limit, and the answer 
   });
   const rows = Array.from({ length: 3000 }, (_, i) => ({ text: `факт ${i} ${'x'.repeat(40)}` }));
   const result = await summariser.summarise({ aboutUser: rows });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, `summary failed: ${result.message ?? result.error}`);
   assert.ok(calls.length > 1, 'more than one batch');
   for (const call of calls) {
     assert.ok(call.messages[0].content.length <= SUMMARY_INPUT_LIMIT + 5000, 'every batch stays near the limit');
@@ -249,7 +252,7 @@ test('incremental mode folds the previous summary with the new rows', async () =
   const summariser = createSummariser({
     resolveService: () => ({
       async *stream(options) {
-        sent.push(options.messages[0].content);
+        sent.push(options.messages.at(-1).content);
         yield { type: 'text-delta', text: 'новая сводка' };
       }
     }),
@@ -271,7 +274,7 @@ test('a full recompute ignores the previous summary', async () => {
   const summariser = createSummariser({
     resolveService: () => ({
       async *stream(options) {
-        sent.push(options.messages[0].content);
+        sent.push(options.messages.at(-1).content);
         yield { type: 'text-delta', text: 'сводка' };
       }
     }),
@@ -294,8 +297,9 @@ test('an error reported inside the stream reaches the last attempt', async () =>
   });
   const result = await summariser.summarise({ aboutUser: [{ text: 'x' }] });
   assert.equal(result.ok, false);
-  assert.equal(result.message, 'context length exceeded');
+  assert.match(result.message, /^context length exceeded/);
   assert.equal(result.code, 'context_length');
+  assert.match(JSON.stringify(result.raw), /context length exceeded/, 'the raw chunk is kept');
   assert.equal(summariser.lastAttempt().ok, false);
 });
 

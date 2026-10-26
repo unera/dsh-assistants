@@ -902,7 +902,17 @@ function RuleRow({ t, rule, personas, bots, botsAvailable, index, count, onChang
           {
             className: 'da-input',
             value: draft.transport ?? '',
-            onChange: (event) => commit({ ...draft, transport: event.target.value })
+            onChange: (event) => {
+              // Clearing is not cosmetic: a hidden field kept its value and travelled
+              // into the saved rule, where it silently stopped matching.
+              const next = { ...draft, transport: event.target.value };
+              const keep = new Set(visibleConditions(event.target.value));
+              for (const key of CONDITION_FIELDS) {
+                if (key === 'transport') continue;
+                if (!keep.has(key)) next[key] = '';
+              }
+              commit(next);
+            }
           },
           // One option per real transport, each with its own label. The old code
           // labelled every entry "Telegram", which is where three identical rows came

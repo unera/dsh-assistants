@@ -470,3 +470,76 @@ test('session-info says whether the conversation has started', async () => {
   assert.equal(unknown.json.unknown, true, 'an unknown session keeps the pickers editable');
   assert.equal((await call(routes.handler, 'GET', '/__as/session-info')).status, 400);
 });
+
+function resolveHarness() {
+  const { home, store, log } = storeWith(
+    stateWith({
+      assistants: [
+        { id: 'a-kesha', name: 'Кеша' },
+        { id: 'a-ada', name: 'Ада' }
+      ],
+      users: [
+        { id: 'u-unera', name: 'UNera' },
+        { id: 'u-marish', name: 'Мариш' }
+      ],
+      rules: {
+        assistants: [
+          { transport: 'web', assign: 'a-kesha' },
+          { transport: 'im:telegram', bot_id: 'telegram_fc1c', assign: 'a-ada' }
+        ],
+        users: [{ transport: 'web', assign: 'u-unera' }]
+      },
+      defaults: { assistant: null, user: null }
+    })
+  );
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  return { routes: createRoutes({ store, resolver, memory, log }), store };
+}
+
+test('a web session is preselected by the first matching rule', async () => {
+  const { routes } = resolveHarness();
+  const answer = await call(routes.handler, 'GET', '/__as/resolve?transport=web');
+  assert.equal(answer.json.ok, true);
+  assert.equal(answer.json.assistant, 'a-kesha');
+  assert.equal(answer.json.user, 'u-unera');
+  assert.equal(answer.json.assistantPersona.name, 'Кеша');
+  assert.equal(answer.json.axes.assistant.ruleIndex, 1);
+  assert.match(answer.json.axes.assistant.reason, /transport=web/);
+});
+
+test('a rule that names a group does not match a web session', async () => {
+  const { routes, store } = resolveHarness();
+  store.save({
+    rules: {
+      assistants: [{ transport: 'web', group_id: '-1004337494578', assign: 'a-kesha' }],
+      users: []
+    }
+  });
+  const answer = await call(routes.handler, 'GET', '/__as/resolve?transport=web');
+  assert.equal(answer.json.assistant, null, 'the extra condition makes the rule miss');
+  assert.equal(answer.json.user, null);
+});
+
+test('a rule for another transport preselects nothing on the web', async () => {
+  const { routes, store } = resolveHarness();
+  store.save({
+    rules: {
+      assistants: [{ transport: 'im:telegram', assign: 'a-ada' }],
+      users: [{ transport: 'im:telegram', assign: 'u-marish' }]
+    }
+  });
+  const answer = await call(routes.handler, 'GET', '/__as/resolve?transport=web');
+  assert.equal(answer.json.assistant, null);
+  assert.equal(answer.json.user, null);
+});
+
+test('a bound session answers from its own state, not from the rules', async () => {
+  const { routes, store } = resolveHarness();
+  store.setSession('s-1', { assistant: 'a-ada', user: 'u-marish' });
+  const answer = await call(routes.handler, 'GET', '/__as/resolve?session=s-1');
+  assert.equal(answer.json.source, 'session');
+  assert.equal(answer.json.assistant, 'a-ada');
+  assert.equal(answer.json.user, 'u-marish');
+  assert.equal(answer.json.manual, true);
+});

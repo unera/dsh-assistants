@@ -241,6 +241,16 @@ export function validateRuleDraft(draft) {
     rule[field] = raw;
   }
 
+  // Anything that does not belong to the chosen transport is dropped here, not only
+  // hidden in the form: a leftover `group_id` on a web rule made the rule miss and
+  // nothing said why.
+  const allowed = new Set(visibleConditions(rule.transport ?? ''));
+  for (const key of CONDITION_FIELDS) {
+    if (key === 'transport') continue;
+    if (allowed.has(key)) continue;
+    if (rule[key] !== undefined) delete rule[key];
+  }
+
   // Fields the form does not show (today: `regexp`) are carried through untouched,
   // so opening a rule in the UI and saving it does not silently drop a condition
   // that somebody wrote earlier. The interface has no field for them yet, but the

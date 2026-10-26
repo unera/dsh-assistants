@@ -146,3 +146,23 @@ test('the preview tab does not drag the details panel along', () => {
   const details = expand(exports.PersonaScreen(propsFor({ isUserScreen: false, list: [assistant] })));
   assert.equal(details.includes('da-preview'), false, 'and the preview is absent on the other tab');
 });
+
+function exports() {
+  return loadBundle((name) => (name === 'react' ? reactStub : {}));
+}
+
+test('switching the transport clears the fields that no longer apply', () => {
+  // The pure rule: a rule draft for web keeps nothing but what web can answer, which is
+  // what the form's change handler produces before committing.
+  const draft = { assign: 'a-1', transport: 'im:telegram', bot_id: 'telegram_1', group_id: '-100', sender_id: '1' };
+  const { validateRuleDraft, visibleConditions, CONDITION_FIELDS } = exports();
+  const keep = new Set(visibleConditions('web'));
+  const next = { ...draft, transport: 'web' };
+  for (const key of CONDITION_FIELDS) {
+    if (key === 'transport') continue;
+    if (!keep.has(key)) next[key] = '';
+  }
+  const saved = validateRuleDraft(next).rule;
+  assert.deepEqual(saved, { assign: 'a-1', transport: 'web' });
+  assert.equal('bot_id' in saved, false, 'the telegram bot id is gone');
+});

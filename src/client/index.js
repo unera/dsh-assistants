@@ -23,7 +23,18 @@ import { reportClient } from './api.js';
 export { AssistantsPage, AssistantsPicker, PersonaScreen };
 export { safeMount, pickComposerSlot, COMPOSER_SLOTS } from './mounting.js';
 export { innerPanel } from './format.js';
-export { validateRuleDraft, buildSavePayload, parseChatLink, moveItem, removeItem } from './format.js';
+export {
+  CONDITION_FIELDS,
+  botOptions,
+  buildSavePayload,
+  moveItem,
+  parseChatLink,
+  pickerMode,
+  removeItem,
+  transportOptions,
+  validateRuleDraft,
+  visibleConditions
+} from './format.js';
 export { DICTIONARIES, NS };
 
 // Client services are declared, not grabbed: without this the host refuses the

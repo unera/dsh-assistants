@@ -7,7 +7,7 @@
 
 import { createElement as h, useEffect, useState } from 'react';
 import { personaLabel, pickerMode } from './format.js';
-import { getSessionInfo, setSession } from './api.js';
+import { getResolve, getSessionInfo, setSession } from './api.js';
 import { pickState, usePluginState } from './hooks.js';
 
 export function AssistantsPicker(props) {
@@ -19,16 +19,34 @@ export function AssistantsPicker(props) {
   const [error, setError] = useState(null);
   // Before the first message the pair can still be chosen; afterwards it is a label.
   const [started, setStarted] = useState({ hasMessages: false, unknown: true });
+  // What the rules would pick for this session: the pickers open pre-filled instead of
+  // asking a person to choose again what the host already decided.
+  const [preset, setPreset] = useState({ assistant: null, user: null, source: null });
 
   // The session's own choice wins; until one is made we show what the rules
   // resolved to, which is what the first message will actually use.
   const manual = sessionId === '' ? null : data.sessions[sessionId] ?? null;
-  const assistantId = manual?.assistant ?? data.defaults.assistant ?? '';
-  const userId = manual?.user ?? data.defaults.user ?? '';
+  const assistantId = manual?.assistant ?? preset.assistant ?? data.defaults.assistant ?? '';
+  const userId = manual?.user ?? preset.user ?? data.defaults.user ?? '';
 
   useEffect(() => {
     if (state === null) reload();
   }, [state, reload]);
+
+  useEffect(() => {
+    let alive = true;
+    getResolve({ session: sessionId, transport: 'web' })
+      .then((answer) => {
+        if (!alive || answer === null) return;
+        setPreset({ assistant: answer.assistant ?? null, user: answer.user ?? null, source: answer.source ?? null });
+      })
+      .catch(() => {
+        // No preview of the choice: the pickers stay empty, as they were.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sessionId]);
 
   useEffect(() => {
     if (sessionId === '') return undefined;

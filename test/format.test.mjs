@@ -471,3 +471,29 @@ test('the composer pickers are editable until the conversation starts', () => {
   assert.equal(pickerMode({ unknown: true }), 'edit', 'an unknown session keeps its pickers usable');
   assert.equal(pickerMode(), 'edit');
 });
+
+test('conditions that do not belong to the transport are dropped, not saved', () => {
+  const web = validateRuleDraft({ assign: 'a-1', transport: 'web', group_id: '-1004337494578', bot_id: 'telegram_1' });
+  assert.deepEqual(web.rule, { assign: 'a-1', transport: 'web' }, 'a leftover group_id cannot survive');
+
+  const telegram = validateRuleDraft({ assign: 'a-1', transport: 'im:telegram', bot_id: 'telegram_1' });
+  assert.equal('group_id' in telegram.rule, false);
+  assert.equal('sender_id' in telegram.rule, false);
+  assert.equal(telegram.rule.bot_id, 'telegram_1');
+
+  const none = validateRuleDraft({ assign: 'a-1', group_id: '-100' });
+  assert.deepEqual(none.rule, { assign: 'a-1' }, 'no transport means no binding conditions');
+});
+
+test('what a transport keeps is exactly its table row', () => {
+  const result = validateRuleDraft({
+    assign: 'a-1',
+    transport: 'im:telegram',
+    bot_id: 'b',
+    group_id: 'g',
+    chat_id: 'c',
+    thread_id: 't',
+    sender_id: 's'
+  });
+  assert.deepEqual(Object.keys(result.rule).sort(), ['assign', 'bot_id', 'chat_id', 'group_id', 'sender_id', 'thread_id', 'transport']);
+});
