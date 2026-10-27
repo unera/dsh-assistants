@@ -771,19 +771,15 @@ export function createPlugin(config = {}, deps = {}) {
              };
            };
           try {
+            // Register synchronously when the tools service appears. Some hosts defer
+            // effect factories until after the current session assembles its tools;
+            // putting registration inside effect() makes persona_prompt invisible to
+            // that first model turn.
+            const unregister = register();
             if (typeof toolCtx?.effect === 'function') {
-              toolCtx.effect(() => {
-                const unregister = register();
-                return () => {
-                  try {
-                    unregister?.();
-                  } catch {
-                    // already unregistered
-                  }
-                };
-              });
+              toolCtx.effect(() => unregister);
             } else {
-              register();
+              disposals.push(unregister);
             }
           } catch (error) {
             log?.warn?.(`[dsh-assistants] cannot register ${TOOL_NAME}: ${error.message}`);

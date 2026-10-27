@@ -6,7 +6,7 @@ import { createIdentityResolver } from '../lib/identity.mjs';
 import { aboutUserKey } from '../lib/memory.mjs';
 import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
 
-function harness({ imTable = {}, state = stateWith(), autoInject = true } = {}) {
+function harness({ imTable = {}, state = stateWith(), autoInject = true, effectMode = 'immediate' } = {}) {
   const { home, store, log } = storeWith(state);
   const identity = createIdentityResolver({ home, log, dshIm: fakeIm(imTable) });
   const permissionCalls = [];
@@ -48,6 +48,14 @@ function harness({ imTable = {}, state = stateWith(), autoInject = true } = {}) 
           ...services,
           get: (serviceName) => services[serviceName] ?? null,
           effect(factory) {
+            if (effectMode === 'deferred') {
+              const dispose = () => {
+                const cleanup = factory();
+                cleanup?.();
+              };
+              effects.push(dispose);
+              return dispose;
+            }
             const dispose = factory();
             effects.push(dispose);
             return dispose;
@@ -286,6 +294,17 @@ test('routes and the tool are registered when the services appear later', () => 
   assert.equal(tools.length, 2);
   assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
   disposeAll();
+});
+
+test('persona_prompt is available before a deferred tools effect runs', () => {
+  const { fire, handlers, tools, disposeAll } = harness({ autoInject: false, effectMode: 'deferred' });
+  handlers.get('agent/created')({ agent: agentOf('session-new') });
+
+  assert.equal(fire('tools'), true);
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
+
+  disposeAll();
+  assert.equal(tools.every((tool) => tool.unregistered === true), true);
 });
 
 test('a host without a web server warns instead of failing silently', () => {
