@@ -70,14 +70,15 @@ test('details sizing belongs to the tab frame, not the textarea', () => {
   assert.doesNotMatch(CSS, /\.da-area \{[^}]*min-height: 110px/);
 });
 
-test('virtual-user first row reserves 40/20/40 for name, icon and access', () => {
-  assert.match(CSS, /\.da-grid--user \{ grid-template-columns: minmax\(0, 2fr\) minmax\(60px, 1fr\) minmax\(0, 2fr\);/);
+test('virtual-user first row lets every field shrink inside its grid cell', () => {
+  assert.match(CSS, /\.da-grid--user \{ grid-template-columns: minmax\(0, 2fr\) minmax\(0, 1fr\) minmax\(0, 2fr\);/);
   assert.match(CSS, /\.da-grid--user > \.da-field:nth-child\(3\) \{ grid-column: 1 \/ -1; \}/);
+  assert.match(CSS, /\.da-field \{[^}]*min-width: 0;/);
 });
 
-test('icon control group fits its grid column without overflow', () => {
+test('icon control group has a flexible input without a content minimum', () => {
   assert.match(CSS, /\.da-icon-field \{[^}]*box-sizing: border-box;[^}]*max-width: 100%;[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*width: 100%;/);
-  assert.match(CSS, /\.da-icon-field \.da-input \{[^}]*min-width: 0;[^}]*max-width: 100%;/);
+  assert.match(CSS, /\.da-icon-field \.da-input \{[^}]*flex: 1 1 0;[^}]*min-width: 0;[^}]*max-width: 100%;[^}]*width: 0;/);
   assert.match(CSS, /\.da-icon-field \.da-button \{[^}]*flex: 0 0 28px;[^}]*width: 28px;/);
 });
 
