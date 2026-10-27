@@ -16,7 +16,7 @@ const unera = { id: 'u-unera', name: 'UNera', prompt: 'Имя: UNera.', facts: '
 
 test('four sections, in order, exactly as the spec says', () => {
   const { text } = renderPrompt({
-    assistant: kesha,
+    assistant: { ...kesha, prompt: 'Ты Кеша. Любишь точность.\n# Assistant-specific heading\nAssistant-specific text' },
     user: unera,
     aboutUser: [{ text: 'любит короткие ответы' }],
     forUser: [{ text: 'без списков' }]
@@ -31,6 +31,9 @@ test('four sections, in order, exactly as the spec says', () => {
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'titles are in order');
   assert.match(text, /Ты Кеша\./);
   assert.match(text, /Любишь точность\./);
+  assert.match(text, /# Assistant-specific heading/);
+  assert.match(text, /Assistant-specific text/);
+  assert.match(text, /# Задание и правила\n\[Вставь сюда задание пользователя\]\n```/);
   assert.match(text, /- любит короткие ответы/);
   assert.match(text, /- без списков/);
 });

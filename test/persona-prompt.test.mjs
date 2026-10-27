@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildPersonaPrompt } from '../lib/personaPrompt.mjs';
+import { renderPrompt } from '../lib/prompt.mjs';
+import { demoteHeadings } from '../lib/markdown.mjs';
 import { createResolver } from '../lib/resolve.mjs';
 import { createIdentityResolver } from '../lib/identity.mjs';
 import { createRoutes } from '../lib/routes.mjs';
@@ -19,14 +21,29 @@ function harness() {
 
 test('persona_prompt returns target persona, pair au/ua memory, and no mneme data', () => {
   const { store, resolver } = harness();
+  store.state.assistants.find((entry) => entry.id === 'a-ada').prompt = 'Ты Ада.\n# Assistant-specific heading\nAssistant-specific text';
   store.addMemory('au:a-ada:u-unera', 'Ada knows the user prefers short answers.');
   store.addMemory('ua:u-unera:a-ada', 'Ada should be concise.');
   store.addMemory('mneme:a-ada:u-unera', 'must never be included');
   const result = buildPersonaPrompt({ store, resolver, targetId: 'a-ada', sessionId: 'session-1' });
+  const assistant = store.state.assistants.find((entry) => entry.id === 'a-ada');
+  const user = store.state.users.find((entry) => entry.id === 'u-unera');
+  const direct = renderPrompt({
+    assistant,
+    user,
+    aboutUser: store.memoryOf('au:a-ada:u-unera'),
+    forUser: store.memoryOf('ua:u-unera:a-ada'),
+    availableAssistants: store.state.assistants,
+    availableUsers: []
+  });
+  assert.equal(demoteHeadings(direct.text), result.text);
   assert.equal(result.ok, true);
   assert.equal(result.assistantId, 'a-ada');
   assert.equal(result.userId, 'u-unera');
   assert.match(result.text, /Твоё имя — Ада/);
+  assert.match(result.text, /Assistant-specific text/);
+  assert.match(result.text, /## Assistant-specific heading/);
+  assert.doesNotMatch(result.text, /```markdown[\s\S]*## Действуй/);
   assert.match(result.text, /Ada knows the user prefers short answers/);
   assert.match(result.text, /Ada should be concise/);
   assert.doesNotMatch(result.text, /must never be included/);
@@ -59,6 +76,7 @@ test('unknown target is rejected', () => {
 
 test('persona_prompt HTTP route accepts one target and returns base prompt', async () => {
   const { store, resolver } = harness();
+  store.state.assistants.find((entry) => entry.id === 'a-ada').prompt = 'Ты Ада.\n# HTTP assistant heading\nHTTP assistant text';
   const routes = createRoutes({
     store,
     resolver,
@@ -79,4 +97,6 @@ test('persona_prompt HTTP route accepts one target and returns base prompt', asy
   const result = JSON.parse(text);
   assert.equal(result.assistantId, 'a-ada');
   assert.match(result.text, /Твоё имя — Ада/);
+  assert.match(result.text, /HTTP assistant text/);
+  assert.match(result.text, /## HTTP assistant heading/);
 });
