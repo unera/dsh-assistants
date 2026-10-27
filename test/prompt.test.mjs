@@ -82,34 +82,21 @@ test('localized launch rules keep their H1 outside the fenced template', () => {
     });
     assert.ok(text.includes(`${title}\n\n`), `${language} launch title is a standalone H1`);
     assert.ok(text.includes(`\`\`\`markdown\n${templateHeading}`), `${language} template is fenced`);
-    const missingPersonaRule = {
-      ru: 'исчезновению во всех сессиях, включая родительскую',
-      en: 'caused it to disappear from all sessions, including the parent session',
-      zh: '导致 persona_prompt 从所有会话，包括父会话中消失'
-    }[language];
-    assert.ok(text.includes(missingPersonaRule), `${language} explains missing persona_prompt`);
-    assert.match(text, /persona_prompt/);
     const gateRules = {
       ru: [
-        'До любого вызова subagent_fork обязательно сначала успешно вызови persona_prompt',
-        'Наличие host-сервиса subagentPersona, assistant ID или любого маркера не заменяет результат persona_prompt',
-        'в этом ходе subagent_fork запрещён',
-        'только в следующем ходе после явного согласия пользователя'
+        'Вызови persona_prompt с выбранным идентификатором. Инструмент вернёт готовое описание persona с её памятью.',
+        'Если persona_prompt не доступен, сообщи об этом пользователю. Спроси: «Запустить сабагента без persona_prompt?» Запускай только после явного согласия; при отказе не запускай.'
       ],
       en: [
-        'Before any subagent_fork call, you MUST first successfully call persona_prompt',
-        'The host subagentPersona service, an assistant ID, or any marker is not a persona_prompt result',
-        'subagent_fork is forbidden in this turn',
-        'only in the next turn after explicit user consent'
+        'Call persona_prompt with the selected identifier. The tool returns the ready persona description with its memory.',
+        'If persona_prompt is unavailable, tell the user. Ask: “Launch the subagent without persona_prompt?” Launch only after explicit consent; do not launch on refusal.'
       ],
       zh: [
-        '在任何 subagent_fork 调用之前，必须先使用选定的标识符成功调用 persona_prompt',
-        'host 的 subagentPersona 服务、助手标识符或任何标记都不是 persona_prompt 的结果',
-        '本轮禁止调用 subagent_fork',
-        '只有在下一轮得到用户明确同意后'
+        '使用选定的标识符调用 persona_prompt。该工具会返回包含其记忆的完整 persona 描述。',
+        '如果 persona_prompt 不可用，请告知用户。询问：“在没有 persona_prompt 的情况下启动子代理吗？”。只有得到明确同意后才能启动；用户拒绝时不要启动。'
       ]
     }[language];
-    for (const rule of gateRules) assert.ok(text.includes(rule), `${language} strict gate: ${rule}`);
+    for (const rule of gateRules) assert.ok(text.includes(rule), `${language} concise gate: ${rule}`);
     assert.match(text, /persona_prompt[\s\S]*subagent_fork/);
   }
 });
