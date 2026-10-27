@@ -65,6 +65,19 @@ test('resolver: user comes from the parent, unknown assistant gives empty', asyn
   ]);
 });
 
+test('resolver binds the child only after a persona was built', async () => {
+  const bound = [];
+  const service = createSubagentPersonaResolver({
+    userOfParent: () => 'u-unera',
+    promptFor: ({ assistantId }) => assistantId === 'a-ada' ? 'ADA' : '',
+    bindChild: (pair) => bound.push(pair)
+  });
+  const child = { session: { id: 'session-child' } };
+  assert.equal(await service.resolve('a-ada', { parent: {}, child }), 'ADA');
+  assert.equal(await service.resolve('a-none', { parent: {}, child }), '');
+  assert.deepEqual(bound, [{ child, assistantId: 'a-ada', userId: 'u-unera' }]);
+});
+
 test('resolver survives a throwing parent lookup', async () => {
   const service = createSubagentPersonaResolver({
     userOfParent: () => { throw new Error('boom'); },
@@ -85,21 +98,24 @@ function mounted() {
     provide: (name, value) => { provided.set(name, value); return () => {}; },
     on: () => {}
   });
-  return { plugin, section: sections[0], persona: provided.get('subagentPersona') };
+  return { plugin, store, section: sections[0], persona: provided.get('subagentPersona') };
 }
 
 const parent = { id: 'session-parent', session: { id: 'session-parent' } };
 const childOf = (id) => ({ id, session: { id, parentSession: 'session-parent', delegationDepth: 1 }, ctx: {} });
 
 test('fork with assistant: chosen persona + parent user, plugin section empty for the child', async () => {
-  const { section, persona } = mounted();
+  const { store, section, persona } = mounted();
   assert.ok(persona, 'subagentPersona is provided');
   const child = childOf('session-child');
 
-  const prompt = await persona.resolve('a-ada', { parent, child: child.ctx });
+  const prompt = await persona.resolve('a-ada', { parent, child });
   assert.match(prompt, /Ты Ада\./);
   assert.match(prompt, /Имя: UNera\./, 'user of the parent session');
   assert.doesNotMatch(prompt, /Ты Кеша\./);
+  assert.deepEqual(store.state.sessions['session-child'], {
+    assistant: 'a-ada', user: 'u-unera', source: 'subagent'
+  });
 
   assert.equal(section.text({ agent: child }), '', 'no second persona for the forked child');
   assert.match(section.text({ agent: parent }), /Ты Кеша\./, 'the parent keeps its rules persona');

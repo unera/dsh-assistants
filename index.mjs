@@ -192,6 +192,15 @@ export function createPlugin(config = {}, deps = {}) {
       const sessionId = sessionIdOf(parent);
       return sessionId === null ? null : pairFor(sessionId, parent).resolved.user?.id ?? null;
     },
+    bindChild: ({ child, assistantId, userId }) => {
+      const childSessionId = sessionIdOf(child);
+      if (childSessionId === null) return;
+      store.setSession(childSessionId, {
+        assistant: assistantId,
+        ...(userId === null ? {} : { user: userId }),
+        source: 'subagent'
+      });
+    },
     promptFor: ({ assistantId, userId }) => {
       const rendered = assistantsPrompt({
         store,
