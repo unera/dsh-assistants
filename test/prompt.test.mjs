@@ -48,7 +48,7 @@ test('assistant, user, directory, launch rules, and pair memory are separate ord
     '# кто ты',
     '# с кем ты общаешься',
     '# доступные ассистенты и пользователи',
-    '# правила запуска сабагентов',
+    '# Запуск сабагентов',
     '# о том, с кем ты общаешься, у тебя накоплена следующая инфа',
     '# дополнительные сведения о тебе в контексте этого пользователя',
     '# как вести память'
@@ -56,9 +56,30 @@ test('assistant, user, directory, launch rules, and pair memory are separate ord
   const positions = titles.map((title) => text.indexOf(title));
   assert.ok(positions.every((position) => position >= 0));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
-  const directoryEnd = text.indexOf('# правила запуска сабагентов');
+  const directoryEnd = text.indexOf('# Запуск сабагентов');
   assert.equal(text.slice(text.indexOf('# доступные ассистенты и пользователи'), directoryEnd).includes('Для запуска сабагента'), false);
   assert.ok(text.indexOf('# Действуй как выбранная персона') < text.indexOf('assistant prompt'));
+  const directoryStart = text.indexOf('# доступные ассистенты и пользователи');
+  assert.match(text.slice(directoryStart), /# доступные ассистенты и пользователи\n\n- A/);
+  assert.match(text, /# Запуск сабагентов\n\nДля запуска сабагента/);
+  assert.ok(text.includes('```markdown\n# Действуй, как персона, описанная в этом разделе'));
+  assert.ok(text.includes('# Задание и правила\n[Вставь сюда задание пользователя]\n```'));
+});
+
+test('localized launch rules keep their H1 outside the fenced template', () => {
+  for (const [language, title, templateHeading] of [
+    ['ru', '# Запуск сабагентов', '# Действуй, как персона, описанная в этом разделе'],
+    ['en', '# Launching subagents', '# Act as the persona described in this section'],
+    ['zh', '# 启动子代理', '# 按本节描述的人格行事']
+  ]) {
+    const { text } = renderPrompt({
+      assistant: { id: 'a-1', name: 'A', prompt: 'prompt' },
+      availableAssistants: [{ id: 'a-1', name: 'A' }],
+      language
+    });
+    assert.ok(text.includes(`${title}\n\n`), `${language} launch title is a standalone H1`);
+    assert.ok(text.includes(`\`\`\`markdown\n${templateHeading}`), `${language} template is fenced`);
+  }
 });
 
 test('empty sections disappear instead of leaving bare headings', () => {

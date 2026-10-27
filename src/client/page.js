@@ -12,6 +12,7 @@ import { aboutUserKey, forUserKey } from './memoryKeys.js';
 import {
   CONDITION_FIELDS,
   PERMISSIONS,
+  copyPromptText,
 
   buildSavePayload,
   duplicatePersona,
@@ -615,7 +616,7 @@ function PromptPreview({ t, assistant, assistants = [], users, userId = '', onUs
     getPreview({ assistant: assistant?.id ?? '', user: userId })
       .then((answer) => {
         if (!alive) return;
-        setText(String(answer?.text ?? ''));
+        setText(copyPromptText(answer?.text));
         setParts(Array.isArray(answer?.parts) ? answer.parts : []);
         // `full` is the host's whole system prompt; `null` means it could not be built.
         setFull(answer?.full ?? null);

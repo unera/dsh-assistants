@@ -27,6 +27,11 @@ export function randomIcon(kind = 'assistant') {
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
+/** Keep prompt text byte-for-byte copyable; Markdown is data here, not markup. */
+export function copyPromptText(value) {
+  return typeof value === 'string' ? value : String(value ?? '');
+}
+
 export function nodeKey(entry) {
   return entry?.options?.key ?? entry?.key ?? entry?.props?.key ?? null;
 }

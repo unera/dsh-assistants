@@ -37,7 +37,7 @@ test('persona_prompt returns target persona, pair au/ua memory, and no mneme dat
   assert.doesNotMatch(result.text, /- UNera \(user;/);
   assert.match(result.text, /Веди себя как личность из нижележащего описания/);
   assert.match(result.text, /Кеша \(ассистент; идентификатор: a-kesha; роль:/);
-  assert.doesNotMatch(result.text, /^# (?!#)/m);
+  assert.doesNotMatch(result.text.replace(/```markdown[\s\S]*?```/g, ''), /^# (?!#)/m);
   assert.ok(result.text.indexOf('## кто ты') < result.text.indexOf('## с кем ты общаешься'));
   assert.ok(result.text.indexOf('## с кем ты общаешься') < result.text.indexOf('## доступные ассистенты и пользователи'));
   assert.ok(result.text.indexOf('## доступные ассистенты и пользователи') < result.text.indexOf('## о том, с кем ты общаешься'));

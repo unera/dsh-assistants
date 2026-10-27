@@ -114,9 +114,9 @@ test('available assistants do not enable persona rules without assistant', () =>
 
 test('launch directory rules are localized in all supported languages', () => {
   const expected = {
-    ru: ['# правила запуска сабагентов', '# Запуск сабагентов', '# Действуй, как персона, описанная в этом разделе', '# Задание и правила'],
-    en: ['# Subagent launch rules', '# Launching subagents', '# Act as the persona described in this section', '# Task and rules'],
-    zh: ['# 子代理启动规则', '# 启动子代理', '# 按本节描述的人格行事', '# 任务和规则']
+    ru: ['# Запуск сабагентов', '# Действуй, как персона, описанная в этом разделе', '# Задание и правила'],
+    en: ['# Launching subagents', '# Act as the persona described in this section', '# Task and rules'],
+    zh: ['# 启动子代理', '# 按本节描述的人格行事', '# 任务和规则']
   };
   for (const [language, headings] of Object.entries(expected)) {
     const rendered = renderPrompt({

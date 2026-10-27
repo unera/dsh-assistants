@@ -19,7 +19,7 @@ test('subagentPersona resolves one target id using parent session context', asyn
   const text = await service.resolve('a-ada', { parent: { id: 'parent-1' }, child: {} });
   assert.match(text, /^# Действуй как выбранная персона\n\nВеди себя как личность/);
   assert.match(text, /## кто ты/);
-  const body = text.slice(text.indexOf('\n\n') + 2);
+  const body = text.slice(text.indexOf('\n\n') + 2).replace(/```markdown[\s\S]*?```/g, '');
   assert.doesNotMatch(body, /^# (?!#)/m);
   assert.match(text, /Твоё имя — Ада/);
   assert.match(text, /short answers/);

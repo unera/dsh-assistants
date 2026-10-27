@@ -5,6 +5,7 @@ import { aboutUserKey, forUserKey } from '../src/client/memoryKeys.js';
 
 import {
   CONDITION_FIELDS,
+  copyPromptText,
   HOST_TRANSPORTS,
   ICONS,
   randomIcon,
@@ -40,6 +41,12 @@ import {
   visibleConditions
 } from '../src/client/format.js';
 import { EMPTY_DRAFT, changedTabs, isDirty } from '../src/client/dirty.js';
+
+test('copyPromptText preserves Markdown headings and fenced blocks', () => {
+  const raw = '# outer\n```markdown\n# nested\n```';
+  assert.equal(copyPromptText(raw), raw);
+  assert.equal(copyPromptText(null), '');
+});
 
 test('a rule with an assign and one condition validates into the host shape', () => {
   const result = validateRuleDraft({
