@@ -34,7 +34,8 @@ test('persona_prompt returns target persona, pair au/ua memory, and no mneme dat
     aboutUser: store.memoryOf('au:a-ada:u-unera'),
     forUser: store.memoryOf('ua:u-unera:a-ada'),
     availableAssistants: store.state.assistants,
-    availableUsers: []
+    availableUsers: [],
+    includePersonaDirective: false
   });
   assert.equal(demoteHeadings(direct.text), result.text);
   assert.equal(result.ok, true);
@@ -52,7 +53,7 @@ test('persona_prompt returns target persona, pair au/ua memory, and no mneme dat
   assert.match(result.text, /## Запуск сабагентов/);
   assert.match(result.text, /Для запуска сабагента используй идентификатор/);
   assert.doesNotMatch(result.text, /- UNera \(user;/);
-  assert.match(result.text, /Веди себя как личность из нижележащего описания/);
+  assert.doesNotMatch(result.text, /Действуй как выбранная персона/);
   assert.match(result.text, /Кеша \(ассистент; идентификатор: a-kesha; роль:/);
   assert.doesNotMatch(result.text.replace(/```markdown[\s\S]*?```/g, ''), /^# (?!#)/m);
   assert.ok(result.text.indexOf('## кто ты') < result.text.indexOf('## с кем ты общаешься'));

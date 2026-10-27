@@ -18,6 +18,8 @@ test('subagentPersona resolves one target id using parent session context', asyn
   assert.equal(SUBAGENT_PERSONA_SERVICE, 'subagentPersona');
   const text = await service.resolve('a-ada', { parent: { id: 'parent-1' }, child: {} });
   assert.match(text, /^# Действуй как выбранная персона\n\nВеди себя как личность/);
+  assert.equal(text.match(/^# Действуй как выбранная персона$/gm)?.length, 1);
+  assert.equal(text.match(/^## кто ты$/gm)?.length, 1);
   assert.match(text, /## кто ты/);
   const body = text.slice(text.indexOf('\n\n') + 2).replace(/```markdown[\s\S]*?```/g, '');
   assert.doesNotMatch(body, /^# (?!#)/m);

@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { CSS, mountStyle } from '../src/client/styles.js';
+
+const pageSource = readFileSync(join(import.meta.dirname, '..', 'src/client/page.js'), 'utf8');
 
 // A document stub that has no querySelector at all: the previous implementation
 // called it with an attribute selector containing a colon, which throws in a real
@@ -69,6 +73,19 @@ test('details sizing belongs to the tab frame, not the textarea', () => {
 test('virtual-user first row reserves 40/20/40 for name, icon and access', () => {
   assert.match(CSS, /\.da-grid--user \{ grid-template-columns: minmax\(0, 2fr\) minmax\(60px, 1fr\) minmax\(0, 2fr\);/);
   assert.match(CSS, /\.da-grid--user > \.da-field:nth-child\(3\) \{ grid-column: 1 \/ -1; \}/);
+});
+
+test('icon control group fits its grid column without overflow', () => {
+  assert.match(CSS, /\.da-icon-field \{[^}]*box-sizing: border-box;[^}]*max-width: 100%;[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*width: 100%;/);
+  assert.match(CSS, /\.da-icon-field \.da-input \{[^}]*min-width: 0;[^}]*max-width: 100%;/);
+  assert.match(CSS, /\.da-icon-field \.da-button \{[^}]*flex: 0 0 28px;[^}]*width: 28px;/);
+});
+
+test('virtual-user icon field contains the accessible random button', () => {
+  assert.match(pageSource, /className: 'da-icon-field'/);
+  assert.match(pageSource, /className: 'da-icon-input'/);
+  assert.match(pageSource, /t\('persona\.randomIcon'\)/);
+  assert.match(pageSource, /iconButton\('↻', t\('persona\.randomIcon'\)/);
 });
 
 test('no document means no crash', () => {
