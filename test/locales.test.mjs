@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DICTIONARIES, NS } from '../src/client/locales.js';
-import { ALIASES_LINES, NAME_LINES, ROLE_LINES, aliasesLines, nameLines, roleLines } from '../lib/prompt.mjs';
+import { ALIASES_LINES, ID_LINES, NAME_LINES, ROLE_LINES, aliasesLines, idLines, nameLines, roleLines, renderPrompt } from '../lib/prompt.mjs';
 
 const languages = Object.keys(DICTIONARIES);
 const keysOf = (dict) => Object.keys(dict).sort();
@@ -68,6 +68,17 @@ test('prompt identity and aliases locale tables have the same required shape', (
   assert.equal(typeof nameLines('ru').assistant, 'function');
   assert.equal(typeof roleLines('en').user, 'function');
   assert.equal(typeof aliasesLines('zh').assistant, 'function');
+});
+
+test('assistant id line exists in every language and is rendered after the role', () => {
+  assert.deepEqual(Object.keys(ID_LINES).sort(), ['en', 'ru', 'zh']);
+  for (const language of ['en', 'ru', 'zh']) {
+    assert.equal(typeof ID_LINES[language].assistant, 'function');
+    assert.match(ID_LINES[language].assistant('a-x1'), /a-x1/);
+  }
+  assert.equal(idLines('xx'), ID_LINES.ru);
+  const text = renderPrompt({ assistant: { id: 'a-x1', name: 'Кеша', role: 'бро', prompt: '' } }).text;
+  assert.match(text, /Твоя роль — бро\n\nТвой id — a-x1/);
 });
 
 test('an unknown locale can retain extra dictionary keys through the locale copy and fallback', () => {
