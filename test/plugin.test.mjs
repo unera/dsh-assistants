@@ -6,7 +6,7 @@ import { createIdentityResolver } from '../lib/identity.mjs';
 import { aboutUserKey } from '../lib/memory.mjs';
 import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
 
-function harness({ imTable = {}, state = stateWith(), autoInject = true, effectMode = 'immediate' } = {}) {
+function harness({ imTable = {}, state = stateWith(), autoInject = true, effectMode = 'immediate', declaredInjections = null } = {}) {
   const { home, store, log } = storeWith(state);
   const identity = createIdentityResolver({ home, log, dshIm: fakeIm(imTable) });
   const permissionCalls = [];
@@ -42,6 +42,7 @@ function harness({ imTable = {}, state = stateWith(), autoInject = true, effectM
 
   const ctx = {
     inject(names, callback) {
+      if (declaredInjections !== null && !names.every((name) => declaredInjections.includes(name))) return;
       const key = names.join(',');
       injections.set(key, () => {
         const scoped = {
@@ -300,6 +301,23 @@ test('persona_prompt is available before a deferred tools effect runs', () => {
   const { fire, handlers, tools, disposeAll } = harness({ autoInject: false, effectMode: 'deferred' });
   handlers.get('agent/created')({ agent: agentOf('session-new') });
 
+  assert.equal(fire('tools'), true);
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
+
+  disposeAll();
+  assert.equal(tools.every((tool) => tool.unregistered === true), true);
+});
+
+test('a host lifecycle exposes model tools declared by the plugin before first turn', async () => {
+  const module = await import('../index.mjs');
+  const { fire, tools, disposeAll, pendingInjections } = harness({
+    autoInject: false,
+    effectMode: 'deferred',
+    declaredInjections: module.inject
+  });
+
+  assert.deepEqual(module.inject, ['systemPrompt', 'tools']);
+  assert.equal(pendingInjections().includes('tools'), true);
   assert.equal(fire('tools'), true);
   assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
 
@@ -741,7 +759,7 @@ test('the section is registered once and its text() counts calls', () => {
 test('the host bundle exports no default, so the loader cannot miss inject', async () => {
   const module = await import('../index.mjs');
   assert.equal('default' in module, false, 'only named exports');
-  assert.deepEqual(module.inject, ['systemPrompt']);
+  assert.deepEqual(module.inject, ['systemPrompt', 'tools']);
 });
 
 test('the bundle has no default export and no default artefact', async () => {

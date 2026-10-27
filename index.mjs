@@ -36,9 +36,9 @@ import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/p
 export const name = 'dsh-assistants';
 
 /** No hard dependencies: every host service is looked up lazily and is optional. */
-// Declared, not grabbed: a section registered through a context that did not ask for
-// `systemPrompt` lives in the wrong scope and is dropped without a word.
-export const inject = ['systemPrompt'];
+// Declared, not grabbed: sections and model-facing tools are registered through
+// contexts that must request their host services explicitly.
+export const inject = ['systemPrompt', 'tools'];
 
 export const PLUGIN_NAME = 'dsh-assistants';
 export const SECTION_NAME = 'dsh-assistants:personas';
