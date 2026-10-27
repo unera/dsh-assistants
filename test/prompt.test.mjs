@@ -82,6 +82,13 @@ test('localized launch rules keep their H1 outside the fenced template', () => {
     });
     assert.ok(text.includes(`${title}\n\n`), `${language} launch title is a standalone H1`);
     assert.ok(text.includes(`\`\`\`markdown\n${templateHeading}`), `${language} template is fenced`);
+    const missingPersonaRule = {
+      ru: 'привёл к исчезновению persona_prompt во всех сессиях, включая родительскую',
+      en: 'persona_prompt to disappear from all sessions, including the parent session',
+      zh: 'persona_prompt 从所有会话（包括父会话）中消失'
+    }[language];
+    assert.ok(text.includes(missingPersonaRule), `${language} explains missing persona_prompt`);
+    assert.match(text, /persona_prompt/);
   }
 });
 
