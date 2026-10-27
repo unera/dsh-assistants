@@ -30,7 +30,6 @@ import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
-import { buildPersonaPrompt } from './lib/personaPrompt.mjs';
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
 import { assistantsPrompt } from './lib/assistantsPrompt.mjs';
 
@@ -45,7 +44,6 @@ export const PLUGIN_NAME = 'dsh-assistants';
 export const SECTION_NAME = 'dsh-assistants:personas';
 export const SECTION_ORDER = 120;
 export const TOOL_NAME = 'memory_save';
-export const PERSONA_PROMPT_TOOL_NAME = 'persona_prompt';
 
 const PACKAGE_DEFAULTS = new URL('./defaults.json', import.meta.url);
 
@@ -246,14 +244,6 @@ export function createPlugin(config = {}, deps = {}) {
     fullPrompt: () => fullPrompt,
     sessionsOf: () => captured.sessions,
     promptFn: (sessionId, agent) => promptFor(sessionId, agent),
-    personaPrompt: ({ targetId = '', sessionId = '' } = {}) => buildPersonaPrompt({
-      store,
-      resolver,
-      targetId,
-      sessionId,
-      language: settings.promptLanguage,
-      limit: settings.promptLimit
-    }),
     sectionStatsOf: () => ({ ...sectionStats }),
     lastRenderOf: () => lastRender.current,
     summariser,
@@ -439,57 +429,6 @@ export function createPlugin(config = {}, deps = {}) {
         `source=${source} key=${lastRender.current.session ?? '-'}`
     );
     return rendered;
-  }
-
-  /** Model-facing helper: return one persona's base prompt plus its own pair memory. */
-  function personaPromptToolDefinition() {
-    return {
-      name: PERSONA_PROMPT_TOOL_NAME,
-      description:
-        'Get the base prompt for one assistant persona and the current user pair. ' +
-        'Pass exactly one target persona id; omit it to use the current assistant. ' +
-        'This reads only dsh-assistants au/ua memory, never mneme.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          target: {
-            type: 'string',
-            description: 'One assistant persona id. Omit or leave empty to use the current assistant id.'
-          }
-        }
-      },
-      output: {
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            ok: { type: 'boolean' },
-            assistantId: { type: 'string' },
-            // DSH accepts only a single type string here: a type array makes
-            // tools.register() throw and the tool silently disappears.
-            userId: { type: 'string' },
-            text: { type: 'string' },
-            error: { type: 'string' }
-          }
-        },
-        render: (_args, value) => [
-          { type: 'text', text: value?.ok === true ? value.text : `persona_prompt failed: ${value?.error ?? 'unknown'}` }
-        ]
-      },
-      execute: async (args, exec) => {
-        const agent = exec?.agent ?? null;
-        const sessionId = sessionIdOf(agent) ?? '';
-        return personaPromptToolValue(buildPersonaPrompt({
-          store,
-          resolver,
-          targetId: typeof args?.target === 'string' ? args.target : '',
-          sessionId,
-          language: settings.promptLanguage,
-          limit: settings.promptLimit
-        }));
-      }
-    };
   }
 
   /** Apply the virtual user's default access mode to a session, once it is known. */
@@ -785,7 +724,7 @@ export function createPlugin(config = {}, deps = {}) {
              // Each tool registers on its own: one rejected definition must not
              // take the other tool down with it.
              const unregister = [];
-             for (const define of [memoryToolDefinition, personaPromptToolDefinition]) {
+             for (const define of [memoryToolDefinition]) {
                const definition = define();
                try {
                  unregister.push(toolsService.register(definition));
@@ -800,7 +739,7 @@ export function createPlugin(config = {}, deps = {}) {
           try {
             // Register synchronously when the tools service appears. Some hosts defer
             // effect factories until after the current session assembles its tools;
-            // putting registration inside effect() makes persona_prompt invisible to
+            // putting registration inside effect() makes the model tools invisible to
             // that first model turn.
             const unregister = register();
             if (typeof toolCtx?.effect === 'function') {
@@ -868,19 +807,6 @@ export function createPlugin(config = {}, deps = {}) {
   };
 
   return plugin;
-}
-
-/**
- * Project a persona prompt result onto the declared tool output schema. The host
- * validates tool values against it, and the schema forbids extra properties.
- */
-export function personaPromptToolValue(result) {
-  const value = { ok: result?.ok === true };
-  if (typeof result?.assistantId === 'string') value.assistantId = result.assistantId;
-  if (typeof result?.userId === 'string' && result.userId !== '') value.userId = result.userId;
-  if (typeof result?.text === 'string') value.text = result.text;
-  if (typeof result?.error === 'string') value.error = result.error;
-  return value;
 }
 
 /** Cordis entry point. */

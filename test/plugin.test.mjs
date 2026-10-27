@@ -292,17 +292,17 @@ test('routes and the tool are registered when the services appear later', () => 
   assert.equal(routes[0].path, '/__as', 'the prefix is the plugin route prefix');
 
   assert.equal(fire('tools'), true);
-  assert.equal(tools.length, 2);
-  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
+  assert.equal(tools.length, 1);
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save']);
   disposeAll();
 });
 
-test('persona_prompt is available before a deferred tools effect runs', () => {
+test('model tools are available before a deferred tools effect runs', () => {
   const { fire, handlers, tools, disposeAll } = harness({ autoInject: false, effectMode: 'deferred' });
   handlers.get('agent/created')({ agent: agentOf('session-new') });
 
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);
@@ -319,7 +319,7 @@ test('a host lifecycle exposes model tools declared by the plugin before first t
   assert.deepEqual(module.inject, ['systemPrompt', 'tools']);
   assert.equal(pendingInjections().includes('tools'), true);
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);
@@ -695,7 +695,7 @@ test('an explicit "none" in the pickers leaves the section empty, rules notwiths
   // Only the fixed guidance block may remain; no persona, no user, no memory.
   assert.doesNotMatch(rendered.text, /Твоё имя/);
   assert.doesNotMatch(rendered.text, /Имя —/);
-  assert.equal(rendered.text.slice(0, rendered.text.indexOf('# доступные') < 0 ? rendered.text.length : rendered.text.indexOf('# доступные')).includes('Кеша'), false, 'the web rule did not fill the gap');
+  assert.equal(rendered.text.slice(0, rendered.text.indexOf('# Список') < 0 ? rendered.text.length : rendered.text.indexOf('# Список')).includes('Кеша'), false, 'the web rule did not fill the gap');
 });
 
 test('axis-specific none sentinels suppress both persona sections in the web prompt', () => {
@@ -707,7 +707,7 @@ test('axis-specific none sentinels suppress both persona sections in the web pro
   const rendered = plugin.promptFor('agent-no-no', { id: 'agent-no-no', session: { id: 'session-no-no' } });
   assert.doesNotMatch(rendered.text, /Тебя зовут|Твоё имя/);
   assert.doesNotMatch(rendered.text, /Имя —/);
-  assert.doesNotMatch(rendered.text.slice(0, rendered.text.indexOf('# доступные') < 0 ? rendered.text.length : rendered.text.indexOf('# доступные')), /Ада|Мариш|UNera|Кеша/);
+  assert.doesNotMatch(rendered.text.slice(0, rendered.text.indexOf('# Список') < 0 ? rendered.text.length : rendered.text.indexOf('# Список')), /Ада|Мариш|UNera|Кеша/);
 });
 
 test('an explicit picker choice beats a rule that says otherwise', () => {
@@ -719,7 +719,7 @@ test('an explicit picker choice beats a rule that says otherwise', () => {
   const rendered = plugin.promptFor('session-picked', { id: 'session-picked' });
   assert.match(rendered.text, /Твоё имя — Кеша/);
   assert.match(rendered.text, /Имя — UNera/);
-  assert.doesNotMatch(rendered.text.slice(0, rendered.text.indexOf('# доступные') < 0 ? rendered.text.length : rendered.text.indexOf('# доступные')), /Ада/);
+  assert.doesNotMatch(rendered.text.slice(0, rendered.text.indexOf('# Список') < 0 ? rendered.text.length : rendered.text.indexOf('# Список')), /Ада/);
 });
 
 test('with nothing chosen the rules still decide', () => {

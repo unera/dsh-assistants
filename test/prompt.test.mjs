@@ -33,7 +33,6 @@ test('four sections, in order, exactly as the spec says', () => {
   assert.match(text, /Любишь точность\./);
   assert.match(text, /# Assistant-specific heading/);
   assert.match(text, /Assistant-specific text/);
-  assert.match(text, /# Задание и правила\n\[Вставь сюда задание пользователя\]\n```/);
   assert.match(text, /- любит короткие ответы/);
   assert.match(text, /- без списков/);
 });
@@ -50,8 +49,8 @@ test('assistant, user, directory, launch rules, and pair memory are separate ord
   const titles = [
     '# кто ты',
     '# с кем ты общаешься',
-    '# доступные ассистенты и пользователи',
-    '# Запуск сабагентов',
+    '# Список ассистентов и пользователей',
+    '# Как запустить дочернего ассистента (сабагент)',
     '# о том, с кем ты общаешься, у тебя накоплена следующая инфа',
     '# дополнительные сведения о тебе в контексте этого пользователя',
     '# как вести память'
@@ -59,45 +58,26 @@ test('assistant, user, directory, launch rules, and pair memory are separate ord
   const positions = titles.map((title) => text.indexOf(title));
   assert.ok(positions.every((position) => position >= 0));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
-  const directoryEnd = text.indexOf('# Запуск сабагентов');
-  assert.equal(text.slice(text.indexOf('# доступные ассистенты и пользователи'), directoryEnd).includes('Для запуска сабагента'), false);
-  assert.ok(text.indexOf('# Действуй как выбранная персона') < text.indexOf('assistant prompt'));
-  const directoryStart = text.indexOf('# доступные ассистенты и пользователи');
-  assert.match(text.slice(directoryStart), /# доступные ассистенты и пользователи\n\n- A/);
-  assert.match(text, /# Запуск сабагентов\n\nДля запуска сабагента/);
-  assert.ok(text.includes('```markdown\n# Действуй, как персона, описанная в этом разделе'));
-  assert.ok(text.includes('# Задание и правила\n[Вставь сюда задание пользователя]\n```'));
+  assert.match(text, /# Список ассистентов и пользователей\n\n- A \(ассистент; id: a-1;/);
+  assert.match(text, /# Как запустить дочернего ассистента \(сабагент\)\n\n1\. Определи id ассистента:/);
+  assert.doesNotMatch(text, /persona_prompt|```/);
 });
 
-test('localized launch rules keep their H1 outside the fenced template', () => {
-  for (const [language, title, templateHeading] of [
-    ['ru', '# Запуск сабагентов', '# Действуй, как персона, описанная в этом разделе'],
-    ['en', '# Launching subagents', '# Act as the persona described in this section'],
-    ['zh', '# 启动子代理', '# 按本节描述的人格行事']
+test('launch rules are localized and name subagent_fork with its assistant parameter', () => {
+  for (const [language, directory, title] of [
+    ['ru', '# Список ассистентов и пользователей', '# Как запустить дочернего ассистента (сабагент)'],
+    ['en', '# Assistants and users', '# How to launch a child assistant (subagent)'],
+    ['zh', '# 助手和用户列表', '# 如何启动子助手（子代理）']
   ]) {
     const { text } = renderPrompt({
       assistant: { id: 'a-1', name: 'A', prompt: 'prompt' },
       availableAssistants: [{ id: 'a-1', name: 'A' }],
       language
     });
-    assert.ok(text.includes(`${title}\n\n`), `${language} launch title is a standalone H1`);
-    assert.ok(text.includes(`\`\`\`markdown\n${templateHeading}`), `${language} template is fenced`);
-    const gateRules = {
-      ru: [
-        'Вызови persona_prompt с выбранным идентификатором. Инструмент вернёт готовое описание persona с её памятью.',
-        'Если persona_prompt не доступен, сообщи об этом пользователю. Спроси: «Запустить сабагента без persona_prompt?» Запускай только после явного согласия; при отказе не запускай.'
-      ],
-      en: [
-        'Call persona_prompt with the selected identifier. The tool returns the ready persona description with its memory.',
-        'If persona_prompt is unavailable, tell the user. Ask: “Launch the subagent without persona_prompt?” Launch only after explicit consent; do not launch on refusal.'
-      ],
-      zh: [
-        '使用选定的标识符调用 persona_prompt。该工具会返回包含其记忆的完整 persona 描述。',
-        '如果 persona_prompt 不可用，请告知用户。询问：“在没有 persona_prompt 的情况下启动子代理吗？”。只有得到明确同意后才能启动；用户拒绝时不要启动。'
-      ]
-    }[language];
-    for (const rule of gateRules) assert.ok(text.includes(rule), `${language} concise gate: ${rule}`);
-    assert.match(text, /persona_prompt[\s\S]*subagent_fork/);
+    assert.ok(text.includes(`${directory}\n\n`), `${language} directory title`);
+    assert.ok(text.includes(`${title}\n\n`), `${language} launch title`);
+    assert.match(text, /subagent_fork[\s\S]*assistant/, `${language} names the tool and parameter`);
+    assert.doesNotMatch(text, /persona_prompt|\{\{|\}\}/, `${language}: no old gate, no template syntax`);
   }
 });
 

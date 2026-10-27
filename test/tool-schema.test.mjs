@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { createPlugin, personaPromptToolValue } from '../index.mjs';
+import { createPlugin } from '../index.mjs';
 
 // Collect the tool definitions the plugin hands to the host tools service.
 function registeredDefinitions(register = () => () => {}) {
@@ -57,7 +57,7 @@ async function hostTools() {
 
 test('tool schemas use single type strings (DSH rejects type arrays)', () => {
   const { definitions, dispose } = registeredDefinitions();
-  assert.deepEqual(definitions.map((d) => d.name), ['memory_save', 'persona_prompt']);
+  assert.deepEqual(definitions.map((d) => d.name), ['memory_save']);
   for (const definition of definitions) {
     assert.deepEqual(typeArrays(definition.parameters), [], `${definition.name} parameters`);
     assert.deepEqual(typeArrays(definition.output.schema), [], `${definition.name} output`);
@@ -65,33 +65,12 @@ test('tool schemas use single type strings (DSH rejects type arrays)', () => {
   dispose?.();
 });
 
-test('one rejected tool does not take the other one down', () => {
-  const { definitions, warnings, dispose } = registeredDefinitions((definition) => {
-    if (definition.name === 'memory_save') throw new Error('tool "memory_save" is already registered');
-    return () => {};
+test('a rejected tool is logged, not thrown', () => {
+  const { warnings, dispose } = registeredDefinitions(() => {
+    throw new Error('tool "memory_save" is already registered');
   });
-  assert.deepEqual(definitions.map((d) => d.name), ['memory_save', 'persona_prompt']);
   assert.ok(warnings.some((w) => w.includes('cannot register memory_save')));
-  assert.ok(!warnings.some((w) => w.includes('persona_prompt')));
   dispose?.();
-});
-
-test('persona_prompt value matches its output schema', () => {
-  const value = personaPromptToolValue({
-    ok: true,
-    assistantId: 'a-1',
-    userId: null,
-    text: 'body',
-    memoryKeys: { about: 'x' },
-    sections: [],
-    truncated: false
-  });
-  assert.deepEqual(value, { ok: true, assistantId: 'a-1', text: 'body' });
-  assert.deepEqual(personaPromptToolValue({ ok: false, error: 'unknown-assistant', assistantId: 'zz' }), {
-    ok: false,
-    assistantId: 'zz',
-    error: 'unknown-assistant'
-  });
 });
 
 test('the installed DSH host accepts every tool definition', async (t) => {
@@ -104,8 +83,5 @@ test('the installed DSH host accepts every tool definition', async (t) => {
   for (const definition of definitions) {
     assert.doesNotThrow(() => host.assertSupportedJsonSchema(definition.output.schema), definition.name);
   }
-  const persona = definitions.find((d) => d.name === 'persona_prompt');
-  const sample = personaPromptToolValue({ ok: true, assistantId: 'a-1', userId: 'u-1', text: 'body', sections: [] });
-  assert.deepEqual(host.validateJsonSchemaValue(persona.output.schema, sample, 'value'), []);
   dispose?.();
 });

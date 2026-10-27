@@ -59,16 +59,13 @@ test('prompt includes directory and launch instruction', () => {
     availableUsers: [{ id: 'u-1', name: 'Marish' }],
     includeMemoryRules: false
   });
-  assert.match(rendered.text, /доступные ассистенты и пользователи/);
-  assert.match(rendered.text, /Kesha \(ассистент; идентификатор: a-1; роль: assistant; дополнительные имена: helper\)/);
-  assert.match(rendered.text, /Marish \(пользователь; идентификатор: u-1; роль: Marish; дополнительные имена: Marish\)/);
-  assert.doesNotMatch(rendered.text, /# Действуй как выбранная персона/);
-  assert.match(rendered.text, /# Запуск сабагентов/);
-  assert.match(rendered.text, /Для запуска сабагента используй идентификатор/);
-  assert.match(rendered.text, /\[Вставь сюда результат вызова persona_prompt\]/);
-  assert.match(rendered.text, /# Действуй, как персона, описанная в этом разделе/);
-  assert.match(rendered.text, /# Задание и правила/);
-  assert.doesNotMatch(rendered.text, /only assistants|name, id, role, aliases|Insert/);
+  assert.match(rendered.text, /# Список ассистентов и пользователей/);
+  assert.match(rendered.text, /Kesha \(ассистент; id: a-1; роль: assistant; дополнительные имена: helper\)/);
+  assert.match(rendered.text, /Marish \(пользователь; id: u-1; роль: Marish; дополнительные имена: Marish\)/);
+  assert.match(rendered.text, /# Как запустить дочернего ассистента \(сабагент\)/);
+  assert.match(rendered.text, /явно попросил запустить без ассистента/);
+  assert.match(rendered.text, /возьми свой id/);
+  assert.doesNotMatch(rendered.text, /persona_prompt|# Действуй/);
 });
 
 test('empty session omits persona, directory, users, and memory', () => {
@@ -91,7 +88,7 @@ test('assistant without user keeps persona and directory but no user data', () =
     forUser: ['for']
   });
   assert.match(rendered.text, /# кто ты/);
-  assert.match(rendered.text, /# доступные ассистенты и пользователи/);
+  assert.match(rendered.text, /# Список ассистентов и пользователей/);
   assert.doesNotMatch(rendered.text, /# с кем ты общаешься|# о том, с кем ты общаешься|# дополнительные сведения/);
 });
 
@@ -102,7 +99,7 @@ test('user without assistant keeps only user data and no persona directory', () 
     aboutUser: ['about'],
     forUser: ['for']
   });
-  assert.doesNotMatch(rendered.text, /# Действуй как выбранная персона|# Запуск сабагентов|# доступные ассистенты|# кто ты/);
+  assert.doesNotMatch(rendered.text, /# Как запустить дочернего ассистента|# кто ты/);
   assert.match(rendered.text, /# с кем ты общаешься/);
   assert.match(rendered.text, /user prompt|about|for/);
 });
@@ -114,22 +111,18 @@ test('available assistants do not enable persona rules without assistant', () =>
 
 test('launch directory rules are localized in all supported languages', () => {
   const expected = {
-    ru: ['# Запуск сабагентов', '# Действуй, как персона, описанная в этом разделе', '# Задание и правила'],
-    en: ['# Launching subagents', '# Act as the persona described in this section', '# Task and rules'],
-    zh: ['# 启动子代理', '# 按本节描述的人格行事', '# 任务和规则']
+    ru: ['# Список ассистентов и пользователей', '# Как запустить дочернего ассистента (сабагент)', 'Твой id — a-1'],
+    en: ['# Assistants and users', '# How to launch a child assistant (subagent)', 'Your id is a-1'],
+    zh: ['# 助手和用户列表', '# 如何启动子助手（子代理）', '你的 id 是 a-1']
   };
-  for (const [language, headings] of Object.entries(expected)) {
+  for (const [language, lines] of Object.entries(expected)) {
     const rendered = renderPrompt({
       assistant: { id: 'a-1', name: 'Kesha' },
       availableAssistants: [{ id: 'a-1', name: 'Kesha' }],
       language,
       includeMemoryRules: false
     });
-    for (const heading of headings) assert.ok(rendered.text.includes(heading), `${language}: ${heading}`);
-    assert.doesNotMatch(rendered.text, /\{\{|\}\}|persona_prompt\(id\)/, `${language}: template syntax`);
-    if (language === 'ru') {
-      assert.match(rendered.text, /только ассистенты: имя, идентификатор, роль, дополнительные имена/);
-      assert.doesNotMatch(rendered.text, /only assistants|name, id, role, aliases|Insert/);
-    }
+    for (const line of lines) assert.ok(rendered.text.includes(line), `${language}: ${line}`);
+    assert.doesNotMatch(rendered.text, /\{\{|\}\}|persona_prompt/, `${language}: template syntax or old gate`);
   }
 });
