@@ -8,18 +8,22 @@
 
 import { createElement as h, useEffect, useState } from 'react';
 import { getDiag } from './api.js';
+import { nodeKey, personaForKind } from './format.js';
+
+export { nodeKey, personaForKind };
 
 /**
  * @param {object} ctx client root context, used to read the slot ledger
  * @returns {?object} the official turn-process component, or null
  */
+
 export function resolveOfficialNode(ctx, key, self) {
   try {
     const entries = ctx?.slots?.entries?.('conversation.chat.node');
     if (!Array.isArray(entries)) return null;
     for (const entry of entries) {
       if (entry === null || typeof entry !== 'object') continue;
-      if (entry.options?.key !== key) continue;
+      if (nodeKey(entry) !== key) continue;
       if (entry.component === self) continue;
       const kind = typeof entry.component;
       if ((kind === 'function' || kind === 'object') && entry.component !== null) return entry.component;
@@ -60,7 +64,7 @@ export function createTurnHead({ official = null, kind = 'assistant' } = {}) {
       };
     }, [sessionId]);
 
-    const persona = kind === 'user' ? who?.user ?? null : who?.assistant ?? null;
+    const persona = personaForKind(who, kind);
     // The user's name sits at the right edge of their own message; the assistant's at
     // the left of its answer. Both carry an icon, and nothing is drawn without a persona.
     const header =
