@@ -106,7 +106,8 @@ const sessionIdOf = (agent) => sessionCandidatesOf(agent)[0] ?? null;
 
 const parentIdOf = (agent) => {
   try {
-    const parent = agent?.session?.parentSession ?? agent?.parentSession ?? null;
+    // The live Session keeps header fields under `session.header`.
+    const parent = agent?.session?.header?.parentSession ?? agent?.session?.parentSession ?? agent?.parentSession ?? null;
     return typeof parent === 'string' && parent !== '' ? parent : null;
   } catch {
     return null;
@@ -118,7 +119,7 @@ const isChildAgent = (agent) => depthOf(agent) > 0 || parentIdOf(agent) !== null
 
 const depthOf = (agent) => {
   try {
-    const depth = agent?.session?.delegationDepth ?? agent?.delegationDepth ?? 0;
+    const depth = agent?.session?.header?.delegationDepth ?? agent?.session?.delegationDepth ?? agent?.delegationDepth ?? 0;
     return Number.isFinite(depth) ? Number(depth) : 0;
   } catch {
     return 0;

@@ -112,6 +112,9 @@ test('fork with unknown assistant: empty prompt', async () => {
 
 test('any child gets no plugin section (fork without assistant, spawn, nested)', () => {
   const { section } = mounted();
+  // The live host shape: header fields live under session.header.
+  assert.equal(section.text({ agent: { id: 'c-h', session: { id: 'c-h', header: { parentSession: 'session-parent', delegationDepth: 1 } } } }), '');
+  assert.equal(section.text({ agent: { id: 'top', session: { id: 'top', header: { origin: 'web' } } } }) === '', false);
   assert.equal(section.text({ agent: childOf('session-c3') }), '');
   assert.equal(section.text({ agent: { id: 's-deep', session: { id: 's-deep', delegationDepth: 2 } } }), '');
   assert.equal(section.text({ agent: { id: 's-p', session: { id: 's-p', parentSession: 'session-parent' } } }), '');
