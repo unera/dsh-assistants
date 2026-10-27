@@ -271,8 +271,8 @@ test('routes and the tool are registered when the services appear later', () => 
   assert.equal(routes[0].path, '/__as', 'the prefix is the plugin route prefix');
 
   assert.equal(fire('tools'), true);
-  assert.equal(tools.length, 1);
-  assert.equal(tools[0].name, 'memory_save');
+  assert.equal(tools.length, 2);
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_save', 'persona_prompt']);
   disposeAll();
 });
 

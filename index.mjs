@@ -30,6 +30,7 @@ import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
+import { buildPersonaPrompt } from './lib/personaPrompt.mjs';
 
 export const name = 'dsh-assistants';
 
@@ -42,6 +43,7 @@ export const PLUGIN_NAME = 'dsh-assistants';
 export const SECTION_NAME = 'dsh-assistants:personas';
 export const SECTION_ORDER = 120;
 export const TOOL_NAME = 'memory_save';
+export const PERSONA_PROMPT_TOOL_NAME = 'persona_prompt';
 
 const PACKAGE_DEFAULTS = new URL('./defaults.json', import.meta.url);
 
@@ -219,6 +221,14 @@ export function createPlugin(config = {}, deps = {}) {
     fullPrompt: () => fullPrompt,
     sessionsOf: () => captured.sessions,
     promptFn: (sessionId, agent) => promptFor(sessionId, agent),
+    personaPrompt: ({ targetId = '', sessionId = '' } = {}) => buildPersonaPrompt({
+      store,
+      resolver,
+      targetId,
+      sessionId,
+      language: settings.promptLanguage,
+      limit: settings.promptLimit
+    }),
     sectionStatsOf: () => ({ ...sectionStats }),
     lastRenderOf: () => lastRender.current,
     summariser,
@@ -399,6 +409,55 @@ export function createPlugin(config = {}, deps = {}) {
         `source=${source} key=${lastRender.current.session ?? '-'}`
     );
     return rendered;
+  }
+
+  /** Model-facing helper: return one persona's base prompt plus its own pair memory. */
+  function personaPromptToolDefinition() {
+    return {
+      name: PERSONA_PROMPT_TOOL_NAME,
+      description:
+        'Get the base prompt for one assistant persona and the current user pair. ' +
+        'Pass exactly one target persona id; omit it to use the current assistant. ' +
+        'This reads only dsh-assistants au/ua memory, never mneme.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          target: {
+            type: 'string',
+            description: 'One assistant persona id. Omit or leave empty to use the current assistant id.'
+          }
+        }
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            assistantId: { type: 'string' },
+            userId: { type: ['string', 'null'] },
+            text: { type: 'string' },
+            error: { type: 'string' }
+          }
+        },
+        render: (_args, value) => [
+          { type: 'text', text: value?.ok === true ? value.text : `persona_prompt failed: ${value?.error ?? 'unknown'}` }
+        ]
+      },
+      execute: async (args, exec) => {
+        const agent = exec?.agent ?? null;
+        const sessionId = sessionIdOf(agent) ?? '';
+        return buildPersonaPrompt({
+          store,
+          resolver,
+          targetId: typeof args?.target === 'string' ? args.target : '',
+          sessionId,
+          language: settings.promptLanguage,
+          limit: settings.promptLimit
+        });
+      }
+    };
   }
 
   /** Apply the virtual user's default access mode to a session, once it is known. */
@@ -668,7 +727,15 @@ export function createPlugin(config = {}, deps = {}) {
             log?.warn?.(`[dsh-assistants] tools service resolved without register(): ${TOOL_NAME} is not available`);
             return;
           }
-          const register = () => toolsService.register(memoryToolDefinition());
+          const register = () => {
+             const unregister = [
+               toolsService.register(memoryToolDefinition()),
+               toolsService.register(personaPromptToolDefinition())
+             ];
+             return () => {
+               for (const dispose of unregister) dispose?.();
+             };
+           };
           try {
             if (typeof toolCtx?.effect === 'function') {
               toolCtx.effect(() => {

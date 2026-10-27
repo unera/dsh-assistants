@@ -96,10 +96,17 @@ GET  /__as/state                 personas, rules, defaults, overrides, memory
 POST /__as/save                  replace personas / rules / defaults
 POST /__as/session               manual override for one session
 POST /__as/memory                add a row, or delete one by id
+GET/POST /__as/persona_prompt    one target persona id; returns its base prompt and pair memory
 GET  /__as/diag[?session=…]      what this plugin thinks, and why
 ```
 
 ## Not here yet
+
+The model-facing `persona_prompt` tool accepts one optional `target` persona id. An empty
+id uses the current assistant id. Its result is the complete localized base prompt for
+that persona, including both `au:` and `ua:` rows for the current user pair; it never
+reads mneme. The parent may append the task section and pass one final prompt to the
+ordinary `subagent_fork`; preset switching is intentionally unsupported.
 
 The client bundle (composer pickers, names and icons on messages, the admin card)
 and the migration from `dsh-agent-profiles` are the next iteration.
