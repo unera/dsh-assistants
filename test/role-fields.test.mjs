@@ -63,9 +63,26 @@ test('prompt includes directory and launch instruction', () => {
   assert.match(rendered.text, /Kesha \(assistant; id: a-1; role: assistant; aliases: helper\)/);
   assert.match(rendered.text, /Marish \(user; id: u-1; role: Marish; aliases: Marish\)/);
   assert.match(rendered.text, /Веди себя как личность из нижележащего описания/);
-  assert.match(rendered.text, /Сабагентов можно запускать по имени, роли или дополнительному имени/);
+  assert.match(rendered.text, /# Запуск сабагентов/);
+  assert.match(rendered.text, /Для запуска сабагента используй id/);
+  assert.match(rendered.text, /{{ persona_prompt\(id\) }}/);
+  assert.match(rendered.text, /# Действуй, как персона, описанная в этом разделе/);
   assert.match(rendered.text, /# Задание и правила/);
-  assert.match(rendered.text, /Сначала ответь на текущий вопрос/);
-  assert.match(rendered.text, /Вебформа и preview показывают output плагина/);
-  assert.match(rendered.text, /Вставь результат дословно/);
+});
+
+test('launch directory rules are localized in all supported languages', () => {
+  const expected = {
+    ru: ['# Запуск сабагентов', '# Действуй, как персона, описанная в этом разделе', '# Задание и правила'],
+    en: ['# Launching subagents', '# Act as the persona described in this section', '# Task and rules'],
+    zh: ['# 启动子代理', '# 按本节描述的人格行事', '# 任务和规则']
+  };
+  for (const [language, headings] of Object.entries(expected)) {
+    const rendered = renderPrompt({
+      assistant: { id: 'a-1', name: 'Kesha' },
+      availableAssistants: [{ id: 'a-1', name: 'Kesha' }],
+      language,
+      includeMemoryRules: false
+    });
+    for (const heading of headings) assert.ok(rendered.text.includes(heading), `${language}: ${heading}`);
+  }
 });
