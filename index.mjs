@@ -259,7 +259,7 @@ export function createPlugin(config = {}, deps = {}) {
     const key = summaryKeyOf(kind, assistantId, userId);
     if (key === null) return;
     store.markSummaryStale(key);
-    summaryQueue.schedule(key, async () => {
+    const rebuild = async () => {
       const active = summariser;
       if (typeof active?.summarise !== 'function') return;
       const aboutRows = store.memoryOf(memory.aboutUserKey(assistantId, userId));
@@ -276,9 +276,20 @@ export function createPlugin(config = {}, deps = {}) {
         return;
       }
       const count = kind === 'ua' ? forRows.length : aboutRows.length;
+      const currentRows = kind === 'ua'
+        ? store.memoryOf(memory.forUserKey(assistantId, userId))
+        : store.memoryOf(memory.aboutUserKey(assistantId, userId));
+      if (currentRows.length !== count) {
+        // A write landed while the model was working; never let its stale answer
+        // replace the newer bucket. The queue serializes the retry after this job.
+        store.markSummaryStale(key);
+        summaryQueue.schedule(key, rebuild);
+        return;
+      }
       store.setSummary(key, answer.text, count);
       log?.info?.(`[dsh-assistants] summary for ${key} rebuilt from ${count} rows`);
-    });
+    };
+    summaryQueue.schedule(key, rebuild);
   }
 
   /** Parent pair of a subagent session, or null. */
@@ -636,7 +647,11 @@ export function createPlugin(config = {}, deps = {}) {
         identity = createIdentityResolver({
           home: settings.home,
           log,
-          resolveService: () => captured.dshIm
+          resolveService: () => captured.dshIm,
+          onResolved: (sessionId) => {
+            resolver.invalidate(sessionId);
+            if (activeSessions.has(sessionId)) applyPermission(sessionId);
+          }
         });
       }
       if (bots === null) {
@@ -816,6 +831,7 @@ export function createPlugin(config = {}, deps = {}) {
             // keep tearing down
           }
         }
+        summaryQueue.stop?.();
         store.stop();
         identity.stop();
       };

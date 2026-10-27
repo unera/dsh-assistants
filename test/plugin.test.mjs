@@ -261,6 +261,18 @@ test('mounting tears everything down', () => {
   assert.equal(store.source !== undefined, true);
 });
 
+test('mount dispose stops pending summary work', () => {
+  const { home, store } = storeWith(stateWith(), { log: memoryLog() });
+  let stopped = 0;
+  const plugin = createPlugin({ home }, {
+    store,
+    summaryQueue: { schedule() {}, flush: async () => {}, stop: () => { stopped += 1; } }
+  });
+  const dispose = plugin.mount({ get: () => null, on: () => {} });
+  dispose();
+  assert.equal(stopped, 1);
+});
+
 test('routes and the tool are registered when the services appear later', () => {
   const { fire, routes, tools, disposeAll } = harness({ autoInject: false });
   assert.equal(routes.length, 0, 'nothing is registered at apply time');
@@ -387,6 +399,45 @@ test('im identity and the access mode are read from services that appear at moun
   dispose();
 });
 
+test('async IM identity refreshes the cached resolver and permission', async () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith({
+    rules: {
+      assistants: [{ bot_id: 'bot-1', assign: 'a-ada' }],
+      users: [{ bot_id: 'bot-1', assign: 'u-marish' }]
+    }
+  }), { log });
+  const applied = [];
+  let resolveIdentity;
+  const session = { id: 'session-async', permission: 'danger-full-access' };
+  const plugin = createPlugin({ home }, { store, log });
+  const dispose = plugin.mount({
+    get: () => null,
+    inject(names, callback) {
+      if (names.includes('dshIm')) callback({
+        get: () => ({ describeConversation: () => new Promise((resolve) => { resolveIdentity = resolve; }) }),
+        effect: () => {}
+      });
+      if (names.includes('permissionPresets')) callback({
+        get: () => ({ names: ['danger-full-access', 'workspace-write'], current: (target) => target.permission,
+          set: (target, preset) => { target.permission = preset; applied.push(preset); } }),
+        effect: () => {}
+      });
+      if (names.includes('sessions')) callback({ get: (name) => name === 'sessions' ? { get: (id) => id === session.id ? session : null } : null, effect: () => {} });
+    },
+    on(event, handler) {
+      if (event === 'agent/created') handler({ agent: { session: { id: session.id } } });
+    }
+  });
+  assert.equal(plugin.resolver.forSession(session.id).transport, 'web');
+  resolveIdentity({ channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1', senderId: '777' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(plugin.resolver.forSession(session.id).assistant.id, 'a-ada');
+  assert.equal(plugin.resolver.forSession(session.id).user.id, 'u-marish');
+  assert.equal(applied.at(-1), 'workspace-write', 'async identity reapplies permission');
+  dispose();
+});
+
 test('the bot list stops being unavailable as soon as dshIm appears', async () => {
   const log = memoryLog();
   const { home, store } = storeWith(stateWith(), { log });
@@ -503,6 +554,33 @@ test('a memory write marks the summary stale and schedules one recompute per bur
   await jobs[1].run();
   assert.equal(store.summaryOf('rau:a-kesha:u-unera').text, 'сводка');
   assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 2, 'the recompute does not touch the rows');
+});
+
+test('a summary that races with a memory write is discarded and retried', async () => {
+  const jobs = [];
+  let release;
+  let started;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const begun = new Promise((resolve) => { started = resolve; });
+  const { home, store } = storeWith(stateWith(), { log: memoryLog() });
+  const plugin = createPlugin({ home }, {
+    store,
+    summaryQueue: { schedule: (key, run) => jobs.push({ key, run }), flush: async () => {} },
+    summariser: {
+      available: () => true,
+      summarise: async () => { started(); await gate; return { ok: true, text: 'stale answer' }; }
+    }
+  });
+  const tool = plugin.memoryToolDefinition();
+  await tool.execute({ text: 'first' }, { agent: { id: 's1', session: { id: 's1' } } });
+  const first = jobs.shift();
+  const running = first.run();
+  await begun;
+  await tool.execute({ text: 'second' }, { agent: { id: 's1', session: { id: 's1' } } });
+  release();
+  await running;
+  assert.equal(store.summaryOf('rau:a-kesha:u-unera')?.text ?? '', '', 'stale answer was not committed');
+  assert.equal(jobs.length >= 1, true, 'a retry was scheduled');
 });
 
 test('a failed recompute keeps the stale flag and does not break the write', async () => {
