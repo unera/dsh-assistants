@@ -48,7 +48,7 @@ test('assistantsPrompt includes the pair memory', () => {
   assert.doesNotMatch(text, /Чужая пара\./);
 });
 
-test('resolver: user comes from the parent, unknown assistant gives empty and no mark', async () => {
+test('resolver: user comes from the parent, unknown assistant gives empty', async () => {
   const seen = [];
   const service = createSubagentPersonaResolver({
     userOfParent: (parent) => parent.user,
@@ -57,18 +57,12 @@ test('resolver: user comes from the parent, unknown assistant gives empty and no
       return pair.assistantId === 'a-ada' ? 'ADA' : '';
     }
   });
-  const childOk = {};
-  const childBad = {};
-  assert.equal(await service.resolve('a-ada', { parent: { user: 'u-unera' }, child: childOk }), 'ADA');
-  assert.equal(await service.resolve('a-none', { parent: { user: 'u-unera' }, child: childBad }), '');
+  assert.equal(await service.resolve('a-ada', { parent: { user: 'u-unera' }, child: {} }), 'ADA');
+  assert.equal(await service.resolve('a-none', { parent: { user: 'u-unera' }, child: {} }), '');
   assert.deepEqual(seen, [
     { assistantId: 'a-ada', userId: 'u-unera' },
     { assistantId: 'a-none', userId: 'u-unera' }
   ]);
-  assert.equal(service.owns({ ctx: childOk }), true);
-  assert.equal(service.owns(childOk), true);
-  assert.equal(service.owns({ ctx: childBad }), false);
-  assert.equal(service.owns(null), false);
 });
 
 test('resolver survives a throwing parent lookup', async () => {
@@ -94,37 +88,31 @@ function mounted() {
   return { plugin, section: sections[0], persona: provided.get('subagentPersona') };
 }
 
+const parent = { id: 'session-parent', session: { id: 'session-parent' } };
+const childOf = (id) => ({ id, session: { id, parentSession: 'session-parent', delegationDepth: 1 }, ctx: {} });
+
 test('fork with assistant: chosen persona + parent user, plugin section empty for the child', async () => {
   const { section, persona } = mounted();
   assert.ok(persona, 'subagentPersona is provided');
-  const parent = { id: 'session-parent', session: { id: 'session-parent' } };
-  const childCtx = {};
-  const child = { id: 'session-child', session: { id: 'session-child' }, ctx: childCtx };
+  const child = childOf('session-child');
 
-  const prompt = await persona.resolve('a-ada', { parent, child: childCtx });
+  const prompt = await persona.resolve('a-ada', { parent, child: child.ctx });
   assert.match(prompt, /Ты Ада\./);
   assert.match(prompt, /Имя: UNera\./, 'user of the parent session');
   assert.doesNotMatch(prompt, /Ты Кеша\./);
 
   assert.equal(section.text({ agent: child }), '', 'no second persona for the forked child');
-  const parentText = section.text({ agent: parent });
-  assert.match(parentText, /Ты Кеша\./, 'the parent keeps its rules persona');
+  assert.match(section.text({ agent: parent }), /Ты Кеша\./, 'the parent keeps its rules persona');
 });
 
-test('fork with unknown assistant: empty prompt, child not muted', async () => {
-  const { section, persona } = mounted();
-  const childCtx = {};
-  const prompt = await persona.resolve('a-none', {
-    parent: { id: 'session-parent', session: { id: 'session-parent' } },
-    child: childCtx
-  });
-  assert.equal(prompt, '');
-  const text = section.text({ agent: { id: 'session-c2', session: { id: 'session-c2' }, ctx: childCtx } });
-  assert.match(text, /Ты Кеша\./);
+test('fork with unknown assistant: empty prompt', async () => {
+  const { persona } = mounted();
+  assert.equal(await persona.resolve('a-none', { parent, child: {} }), '');
 });
 
-test('fork without assistant: resolver is not involved, child gets the section as before', () => {
+test('any child gets no plugin section (fork without assistant, spawn, nested)', () => {
   const { section } = mounted();
-  const text = section.text({ agent: { id: 'session-c3', session: { id: 'session-c3' }, ctx: {} } });
-  assert.match(text, /Ты Кеша\./);
+  assert.equal(section.text({ agent: childOf('session-c3') }), '');
+  assert.equal(section.text({ agent: { id: 's-deep', session: { id: 's-deep', delegationDepth: 2 } } }), '');
+  assert.equal(section.text({ agent: { id: 's-p', session: { id: 's-p', parentSession: 'session-parent' } } }), '');
 });

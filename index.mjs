@@ -113,6 +113,9 @@ const parentIdOf = (agent) => {
   }
 };
 
+/** A delegated agent (fork, spawn, team, workflow child) rather than a top-level session. */
+const isChildAgent = (agent) => depthOf(agent) > 0 || parentIdOf(agent) !== null;
+
 const depthOf = (agent) => {
   try {
     const depth = agent?.session?.delegationDepth ?? agent?.delegationDepth ?? 0;
@@ -307,12 +310,6 @@ export function createPlugin(config = {}, deps = {}) {
   }
 
   /** Parent pair of a subagent session, or null. */
-  function parentResolvedOf(agent) {
-    const parentId = parentIdOf(agent);
-    if (parentId === null) return null;
-    return resolver.forSession(parentId);
-  }
-
   /** The prompt text for one session id. Pure read; never throws. */
   /** Last render, so `/__as/diag` and `/__as/prompt` can show what the model got. */
   const lastRender = { current: null };
@@ -420,7 +417,6 @@ export function createPlugin(config = {}, deps = {}) {
       store,
       assistantId: resolved.assistant?.id ?? null,
       userId: resolved.user?.id ?? null,
-      parent: parentResolvedOf(agent),
       limit: settings.promptLimit,
       language: settings.promptLanguage
     });
@@ -706,9 +702,10 @@ export function createPlugin(config = {}, deps = {}) {
               source: null
             };
             if (sessionId === null) return '';
-            // A fork with `assistant` already got its persona from subagentPersona.
-            if (subagentPersona.owns(context?.agent)) {
-              sectionStats.lastCall = { ...sectionStats.lastCall, source: 'subagentPersona' };
+            // Subagents never get this section: a fork with `assistant` gets its
+            // persona from subagentPersona, any other child runs without one.
+            if (isChildAgent(context?.agent)) {
+              sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child' };
               return '';
             }
             const rendered = promptFor(sessionId, context?.agent);
