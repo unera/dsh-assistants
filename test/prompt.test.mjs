@@ -35,6 +35,32 @@ test('four sections, in order, exactly as the spec says', () => {
   assert.match(text, /- без списков/);
 });
 
+test('assistant, user, directory, launch rules, and pair memory are separate ordered sections', () => {
+  const { text } = renderPrompt({
+    assistant: { id: 'a-1', name: 'A', prompt: 'assistant prompt' },
+    user: { id: 'u-1', name: 'U', prompt: 'user prompt' },
+    availableAssistants: [{ id: 'a-1', name: 'A' }],
+    availableUsers: [{ id: 'u-1', name: 'U' }],
+    aboutUser: [{ text: 'about marker' }],
+    forUser: [{ text: 'for marker' }]
+  });
+  const titles = [
+    '# кто ты',
+    '# с кем ты общаешься',
+    '# доступные ассистенты и пользователи',
+    '# правила запуска сабагентов',
+    '# о том, с кем ты общаешься, у тебя накоплена следующая инфа',
+    '# дополнительные сведения о тебе в контексте этого пользователя',
+    '# как вести память'
+  ];
+  const positions = titles.map((title) => text.indexOf(title));
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
+  const directoryEnd = text.indexOf('# правила запуска сабагентов');
+  assert.equal(text.slice(text.indexOf('# доступные ассистенты и пользователи'), directoryEnd).includes('Для запуска сабагента'), false);
+  assert.ok(text.indexOf('# Действуй как выбранная персона') < text.indexOf('assistant prompt'));
+});
+
 test('empty sections disappear instead of leaving bare headings', () => {
   const { text } = renderPrompt({ assistant: kesha, user: null, aboutUser: [], forUser: [] });
   assert.match(text, /# кто ты/);
@@ -94,10 +120,8 @@ test('personas are capped at 2000 and the memory is not touched', () => {
   assert.equal(rendered.truncated, true);
   assert.ok(rendered.droppedSections.includes('persona:truncated'));
   assert.match(rendered.text, /факт-маркер/, 'memory stays');
-  // The cut persona sits inside its own 2000 budget; the guidance block after it is
-  // instructions, not persona, and is counted only toward the total.
-  const personaPart = rendered.text.split('# как вести память')[0];
-  assert.ok(personaPart.length <= PERSONA_LIMIT + 40, `persona part ${personaPart.length}`);
+  // The persona itself stays inside its own 2000 budget; guidance is separate.
+  assert.ok(rendered.budget.personaChars <= PERSONA_LIMIT, `persona ${rendered.budget.personaChars}`);
 });
 
 test('memory is capped at 4000 even when the personas are short', () => {
@@ -268,8 +292,9 @@ test('the prompt carries a short guidance block about writing memory', () => {
   assert.match(rendered.text, /# как вести память/);
   assert.match(rendered.text, /about-user/);
   assert.match(rendered.text, /for-this-user/);
-  const lines = rendered.text.split('\n').filter((line) => line.startsWith('- '));
-  assert.equal(lines.length, 0, 'the guidance is prose, not a bullet pile');
+  const memoryRules = rendered.text.slice(rendered.text.indexOf('# как вести память'));
+  const lines = memoryRules.split('\n').filter((line) => line.startsWith('- '));
+  assert.equal(lines.length, 0, 'the memory guidance is prose, not a bullet pile');
   const off = renderPrompt({ assistant: { name: 'Кеша' }, includeMemoryRules: false });
   assert.doesNotMatch(off.text, /как вести память/);
 });
