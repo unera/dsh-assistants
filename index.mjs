@@ -31,6 +31,7 @@ import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 import { buildPersonaPrompt } from './lib/personaPrompt.mjs';
+import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
 
 export const name = 'dsh-assistants';
 
@@ -180,6 +181,12 @@ export function createPlugin(config = {}, deps = {}) {
   const activeSessions = new Set();
 
   const resolver = createResolver({ store, identity: identityProxy, log });
+  const subagentPersona = createSubagentPersonaResolver({
+    store,
+    resolver,
+    language: settings.promptLanguage,
+    limit: settings.promptLimit
+  });
   const clientReports = { last: null };
   let bots = deps.bots ?? null;
   // The live host context, filled in by `mount`. Everything that resolves a host
@@ -547,6 +554,7 @@ export function createPlugin(config = {}, deps = {}) {
       return identityProxy;
     },
     resolver,
+    subagentPersona,
     get permission() {
       return permissionProxy;
     },
@@ -564,6 +572,17 @@ export function createPlugin(config = {}, deps = {}) {
     mount(ctx) {
       const disposals = [];
       hostCtx.current = ctx;
+
+      // Optional host hook used by patched subagent_fork. On older hosts there is
+      // no provider API, so delegation keeps its inherited assistant unchanged.
+      if (typeof ctx?.provide === 'function') {
+        try {
+          const unregister = ctx.provide(SUBAGENT_PERSONA_SERVICE, subagentPersona);
+          if (typeof unregister === 'function') disposals.push(unregister);
+        } catch (error) {
+          log?.warn?.(`[dsh-assistants] cannot provide ${SUBAGENT_PERSONA_SERVICE}: ${error.message}`);
+        }
+      }
 
       // `ctx.logger` is a factory in this host (`ctx.logger('dsh-im:…')`), not an
       // object: checking only for an object left every log line silent.

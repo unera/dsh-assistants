@@ -106,7 +106,10 @@ The model-facing `persona_prompt` tool accepts one optional `target` persona id.
 id uses the current assistant id. Its result is the complete localized base prompt for
 that persona, including both `au:` and `ua:` rows for the current user pair; it never
 reads mneme. The parent may append the task section and pass one final prompt to the
-ordinary `subagent_fork`; preset switching is intentionally unsupported.
+ordinary `subagent_fork`; preset switching is intentionally unsupported. On hosts exposing
+`ctx.provide`, the plugin also registers `subagentPersona.resolve(targetId, { parent, child })`
+for the host subagent composition hook. Older hosts have no such hook and retain inherited
+assistant behavior.
 
 The client bundle (composer pickers, names and icons on messages, the admin card)
 and the migration from `dsh-agent-profiles` are the next iteration.
