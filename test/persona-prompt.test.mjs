@@ -30,13 +30,15 @@ test('persona_prompt returns target persona, pair au/ua memory, and no mneme dat
   assert.match(result.text, /Ada knows the user prefers short answers/);
   assert.match(result.text, /Ada should be concise/);
   assert.doesNotMatch(result.text, /must never be included/);
-  assert.match(result.text, /# доступные ассистенты и пользователи/);
+  assert.match(result.text, /## кто ты/);
+  assert.match(result.text, /## доступные ассистенты и пользователи/);
   assert.match(result.text, /Сабагентов можно запускать по имени/);
   assert.match(result.text, /Веди себя как личность из нижележащего описания/);
   assert.match(result.text, /Кеша \(assistant; id: a-kesha; role:/);
-  assert.ok(result.text.indexOf('# кто ты') < result.text.indexOf('# с кем ты общаешься'));
-  assert.ok(result.text.indexOf('# с кем ты общаешься') < result.text.indexOf('# доступные ассистенты и пользователи'));
-  assert.ok(result.text.indexOf('# доступные ассистенты и пользователи') < result.text.indexOf('# о том, с кем ты общаешься'));
+  assert.doesNotMatch(result.text, /^# (?!#)/m);
+  assert.ok(result.text.indexOf('## кто ты') < result.text.indexOf('## с кем ты общаешься'));
+  assert.ok(result.text.indexOf('## с кем ты общаешься') < result.text.indexOf('## доступные ассистенты и пользователи'));
+  assert.ok(result.text.indexOf('## доступные ассистенты и пользователи') < result.text.indexOf('## о том, с кем ты общаешься'));
 });
 
 test('empty target falls back to current assistant id', () => {

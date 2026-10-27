@@ -17,9 +17,16 @@ test('subagentPersona resolves one target id using parent session context', asyn
   const service = createSubagentPersonaResolver({ store, resolver });
   assert.equal(SUBAGENT_PERSONA_SERVICE, 'subagentPersona');
   const text = await service.resolve('a-ada', { parent: { id: 'parent-1' }, child: {} });
+  assert.match(text, /^# Действуй как выбранная персона\n\nВеди себя как личность/);
+  assert.match(text, /## кто ты/);
+  const body = text.slice(text.indexOf('\n\n') + 2);
+  assert.doesNotMatch(body, /^# (?!#)/m);
   assert.match(text, /Твоё имя — Ада/);
   assert.match(text, /short answers/);
   assert.match(text, /no filler/);
+  const finalPrompt = `${text}\n\n# Задание и правила\n\nсделай задачу`;
+  assert.ok(finalPrompt.indexOf('# Действуй как выбранная персона') < finalPrompt.indexOf('## кто ты'));
+  assert.ok(finalPrompt.indexOf('## кто ты') < finalPrompt.indexOf('# Задание и правила'));
 });
 
 test('subagentPersona empty target falls back to parent assistant', async () => {
