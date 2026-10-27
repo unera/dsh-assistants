@@ -60,14 +60,56 @@ test('prompt includes directory and launch instruction', () => {
     includeMemoryRules: false
   });
   assert.match(rendered.text, /доступные ассистенты и пользователи/);
-  assert.match(rendered.text, /Kesha \(assistant; id: a-1; role: assistant; aliases: helper\)/);
-  assert.match(rendered.text, /Marish \(user; id: u-1; role: Marish; aliases: Marish\)/);
+  assert.match(rendered.text, /Kesha \(ассистент; идентификатор: a-1; роль: assistant; дополнительные имена: helper\)/);
+  assert.match(rendered.text, /Marish \(пользователь; идентификатор: u-1; роль: Marish; дополнительные имена: Marish\)/);
   assert.match(rendered.text, /Веди себя как личность из нижележащего описания/);
   assert.match(rendered.text, /# Запуск сабагентов/);
-  assert.match(rendered.text, /Для запуска сабагента используй id/);
-  assert.match(rendered.text, /{{ persona_prompt\(id\) }}/);
+  assert.match(rendered.text, /Для запуска сабагента используй идентификатор/);
+  assert.match(rendered.text, /\[Вставь сюда результат вызова persona_prompt\]/);
   assert.match(rendered.text, /# Действуй, как персона, описанная в этом разделе/);
   assert.match(rendered.text, /# Задание и правила/);
+  assert.doesNotMatch(rendered.text, /only assistants|name, id, role, aliases|Insert/);
+});
+
+test('empty session omits persona, directory, users, and memory', () => {
+  const rendered = renderPrompt({
+    availableAssistants: [{ id: 'a-1', name: 'Kesha' }],
+    availableUsers: [{ id: 'u-1', name: 'Marish' }],
+    aboutUser: ['about'],
+    forUser: ['for']
+  });
+  assert.equal(rendered.text, '');
+  assert.equal(rendered.parts, undefined);
+});
+
+test('assistant without user keeps persona and directory but no user data', () => {
+  const rendered = renderPrompt({
+    assistant: { id: 'a-1', name: 'Kesha', prompt: 'assistant prompt' },
+    availableAssistants: [{ id: 'a-1', name: 'Kesha' }],
+    availableUsers: [{ id: 'u-1', name: 'Marish' }],
+    aboutUser: ['about'],
+    forUser: ['for']
+  });
+  assert.match(rendered.text, /# кто ты/);
+  assert.match(rendered.text, /# доступные ассистенты и пользователи/);
+  assert.doesNotMatch(rendered.text, /# с кем ты общаешься|# о том, с кем ты общаешься|# дополнительные сведения/);
+});
+
+test('user without assistant keeps only user data and no persona directory', () => {
+  const rendered = renderPrompt({
+    user: { id: 'u-1', name: 'Marish', prompt: 'user prompt' },
+    availableAssistants: [{ id: 'a-1', name: 'Kesha' }],
+    aboutUser: ['about'],
+    forUser: ['for']
+  });
+  assert.doesNotMatch(rendered.text, /# Действуй как выбранная персона|# Запуск сабагентов|# доступные ассистенты|# кто ты/);
+  assert.match(rendered.text, /# с кем ты общаешься/);
+  assert.match(rendered.text, /user prompt|about|for/);
+});
+
+test('available assistants do not enable persona rules without assistant', () => {
+  const rendered = renderPrompt({ availableAssistants: [{ id: 'a-1', name: 'Kesha' }] });
+  assert.equal(rendered.text, '');
 });
 
 test('launch directory rules are localized in all supported languages', () => {
@@ -84,5 +126,10 @@ test('launch directory rules are localized in all supported languages', () => {
       includeMemoryRules: false
     });
     for (const heading of headings) assert.ok(rendered.text.includes(heading), `${language}: ${heading}`);
+    assert.doesNotMatch(rendered.text, /\{\{|\}\}|persona_prompt\(id\)/, `${language}: template syntax`);
+    if (language === 'ru') {
+      assert.match(rendered.text, /только ассистенты: имя, идентификатор, роль, дополнительные имена/);
+      assert.doesNotMatch(rendered.text, /only assistants|name, id, role, aliases|Insert/);
+    }
   }
 });

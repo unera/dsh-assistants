@@ -47,12 +47,12 @@ test('nothing at all renders the empty string', () => {
   // persona) there is nothing to render at all.
   const { text } = renderPrompt({ includeMemoryRules: false });
   assert.equal(text, '');
-  assert.match(renderPrompt({}).text, /как вести память/, 'and the guidance alone is still a prompt');
+  assert.equal(renderPrompt({}).text, '');
 });
 
 test('a 1900-character persona plus 5000 of memory keeps the persona whole', () => {
   const persona = 'п'.repeat(1800);
-  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: persona }, aboutUser: [{ text: 'м'.repeat(5000) }] });
+  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: persona }, user: unera, aboutUser: [{ text: 'м'.repeat(5000) }] });
   assert.equal(rendered.text.includes(persona), true, 'the persona is untouched');
   assert.deepEqual(rendered.droppedSections, [], 'memory is measured, not "dropped"');
   assert.equal(rendered.budget.memoryTruncated, true);
@@ -61,7 +61,7 @@ test('a 1900-character persona plus 5000 of memory keeps the persona whole', () 
 });
 
 test('a 2500-character persona is cut, and the memory stays', () => {
-  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'п'.repeat(2500) }, aboutUser: [{ text: 'маркер-памяти' }] });
+  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'п'.repeat(2500) }, user: unera, aboutUser: [{ text: 'маркер-памяти' }] });
   assert.deepEqual(rendered.droppedSections, ['persona:truncated']);
   assert.equal(rendered.budget.personaTruncated, true);
   assert.equal(rendered.budget.memoryTruncated, false);
@@ -88,6 +88,7 @@ test('personas are capped at 2000 and the memory is not touched', () => {
   const long = Array.from({ length: 600 }, (_, i) => `слово${i}.`).join(' ');
   const rendered = renderPrompt({
     assistant: { name: 'Кеша', prompt: long },
+    user: unera,
     aboutUser: [{ text: 'факт-маркер' }]
   });
   assert.equal(rendered.truncated, true);
@@ -101,15 +102,16 @@ test('personas are capped at 2000 and the memory is not touched', () => {
 
 test('memory is capped at 4000 even when the personas are short', () => {
   const rows = Array.from({ length: 600 }, (_, i) => ({ text: `факт номер ${i}` }));
-  const rendered = renderPrompt({ assistant: { name: 'Кеша' }, aboutUser: rows });
+  const rendered = renderPrompt({ assistant: { name: 'Кеша' }, user: unera, aboutUser: rows });
   assert.equal(rendered.truncated, true);
-  assert.ok(rendered.text.length <= MEMORY_LIMIT + 400, `rendered ${rendered.text.length}`);
+  assert.ok(rendered.budget.memoryChars <= MEMORY_LIMIT, `memory ${rendered.budget.memoryChars}`);
+  assert.ok(rendered.length <= DEFAULT_LIMIT, `rendered ${rendered.length}`);
   assert.doesNotMatch(rendered.text, /факт номер 599/);
 });
 
 test('the whole section never exceeds the configured cap', () => {
   const rows = Array.from({ length: 800 }, (_, i) => ({ text: `факт ${i}` }));
-  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'x'.repeat(1900) }, aboutUser: rows });
+  const rendered = renderPrompt({ assistant: { name: 'Кеша', prompt: 'x'.repeat(1900) }, user: unera, aboutUser: rows });
   assert.ok(rendered.length <= DEFAULT_LIMIT, `rendered ${rendered.length}`);
 });
 
@@ -230,10 +232,11 @@ test('the renderer no longer has a subagent note', () => {
 
 test('a summary replaces the raw list in its section', () => {
   const rows = [{ text: 'факт 1' }, { text: 'факт 2' }];
-  const raw = renderPrompt({ assistant: { name: 'Кеша', prompt: '' }, aboutUser: rows });
+  const raw = renderPrompt({ assistant: { name: 'Кеша', prompt: '' }, user: unera, aboutUser: rows });
   assert.match(raw.text, /- факт 1/);
   const summarised = renderPrompt({
     assistant: { name: 'Кеша', prompt: '' },
+    user: unera,
     aboutUser: rows,
     aboutSummary: { text: 'Кеша знает, что фактов два.', count: 2 }
   });
