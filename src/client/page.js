@@ -906,10 +906,10 @@ export function PersonaScreen(props) {
               })
             : h(
                 'div',
-                { className: 'da-details' },
+                { className: 'da-details da-tabpanel' },
                 h(
                   'div',
-                  { className: 'da-grid' },
+                  { className: isUserScreen ? 'da-grid da-grid--user' : 'da-grid' },
                   field(t('persona.name'), input({ value: current.name ?? '', onChange: (e) => patch({ name: e.target.value }) })),
                   // Both assistants and users have a category-specific icon.
                   field(
@@ -920,13 +920,28 @@ export function PersonaScreen(props) {
                       input({ className: 'da-icon-input', value: current.icon ?? '', onChange: (e) => patch({ icon: e.target.value }) }),
                       iconButton('↻', t('persona.randomIcon'), () => patch({ icon: randomIcon(isUserScreen ? 'user' : 'assistant') }))
                     )
-                  )
+                  ),
+                isUserScreen && current.permission !== undefined
+                  ? field(
+                      t('persona.permission'),
+                      h(
+                        'select',
+                        {
+                          className: 'da-input',
+                          value: current.permission ?? '',
+                          onChange: (e) => patch({ permission: e.target.value || null })
+                        },
+                        h('option', { value: '' }, t('common.none')),
+                        ...PERMISSIONS.map((mode) => h('option', { key: mode, value: mode }, mode))
+                      )
+                    )
+                  : null
                 ),
                 h(
                   'div',
                   { className: 'da-persona-role-aliases' },
                   field(t('persona.role'), input({ value: current.role ?? '', onChange: (e) => patchOptional('role', e.target.value) })),
-                  field(t('persona.aliases'), h('div', { className: 'da-field-with-hint' }, input({ value: current.aliases ?? '', inputMode: 'text', onChange: (e) => patchOptional('aliases', e.target.value), 'aria-describedby': 'persona-aliases-hint' }), h('span', { id: 'persona-aliases-hint', className: 'da-hint' }, t('persona.aliasesHint'))))
+                  field(t('persona.aliases'), input({ value: current.aliases ?? '', inputMode: 'text', title: t('persona.aliasesHint'), onChange: (e) => patchOptional('aliases', e.target.value) }))
                 ),
                 // Outside the grid so it grows to the bottom of the card.
                 field(
@@ -934,7 +949,7 @@ export function PersonaScreen(props) {
                   area({ value: current.prompt ?? '', onChange: (e) => patch({ prompt: e.target.value }) }),
                   'da-field--grow'
                 ),
-                current.permission !== undefined
+                !isUserScreen && current.permission !== undefined
                   ? field(
                       t('persona.permission'),
                       h(

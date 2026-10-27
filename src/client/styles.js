@@ -82,6 +82,7 @@ export const CSS = `
 /* The form area never collapses below half of the panel: with an open inspector the
    buttons used to slide out of reach. Inner scrolling takes over instead. */
 .da-details, .da-memory, .da-preview { min-height: max(50%, 220px); }
+.da-details { box-sizing: border-box; max-width: 100%; min-width: 0; overflow: hidden; }
 .da-memory { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: max(50%, 220px); overflow: auto; }
 .da-memcols { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); min-height: 0; overflow: auto; }
 .da-memcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -104,7 +105,7 @@ export const CSS = `
 .da-inner-tabs { border-bottom: 1px solid rgba(127,127,127,.35); display: flex; gap: 3px; margin-bottom: 4px; }
 .da-preview { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
 /* The details panel is a column too, so its growing field cannot push past the card. */
-.da-details { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
+.da-details { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: max(50%, 220px); min-width: 0; max-width: 100%; overflow: hidden; }
 .da-preview__selects { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .da-area--preview { flex: 1 1 auto; min-height: 160px; resize: none; }
 .da-panel { scroll-padding-bottom: 12px; }
@@ -120,13 +121,15 @@ export const CSS = `
   .da-persona-toolbar__row--list { grid-column: 1 / -1; grid-row: 2; }
   .da-persona-toolbar__row--files { grid-column: 1; grid-row: 3; }
   .da-persona-toolbar__row--save { grid-column: 2; grid-row: 3; }
+  .da-grid--user { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .da-grid--user > .da-field:nth-child(3) { grid-column: 1 / -1; }
   .da-persona-role-aliases { grid-template-columns: 1fr; }
   .da-footer { position: static; }
 }
 /* Cards are content-sized. Only the persona form grows; giving every card
    'flex: 1 1 auto' made the rule cards shrink into each other. */
 .da-card { border: 1px solid rgba(127,127,127,.25); border-radius: 10px; display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 12px; }
-.da-card--form { flex: 1 1 auto; min-height: 0; }
+.da-card--form { flex: 1 1 auto; min-height: 0; min-width: 0; max-width: 100%; overflow: hidden; }
 .da-card__head { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .da-card__head code { opacity: .6; font-size: 11px; }
 .da-card__actions { align-items: center; display: flex; gap: 4px; }
@@ -139,7 +142,7 @@ export const CSS = `
 .da-input, .da-area { background: rgba(127,127,127,.08); border: 1px solid rgba(127,127,127,.3); border-radius: 8px; color: inherit; font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
 /* The text field takes whatever height is left in the card and scrolls inside,
    so the form reaches the bottom of the window without the page scrolling. */
-.da-area { box-sizing: border-box; flex: 1 1 auto; min-height: 110px; resize: none; overflow: auto; }
+.da-area { box-sizing: border-box; flex: 1 1 auto; min-height: 0; max-width: 100%; resize: none; overflow: auto; }
 .da-button { border: 1px solid rgba(127,127,127,.4); border-radius: 8px; background: rgba(127,127,127,.12); color: inherit; cursor: pointer; padding: 6px 12px; }
 .da-button--ghost { border-color: transparent; background: transparent; padding: 2px 6px; }
 .da-button:disabled { cursor: default; opacity: .4; }
@@ -152,8 +155,9 @@ export const CSS = `
 .da-status--error { color: #e05252; }
 .da-error { color: #e05252; font-size: 12px; }
 .da-hint { font-size: 12px; opacity: .7; margin: 0; }
-.da-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-.da-persona-role-aliases { display: grid; gap: 8px; grid-template-columns: 2fr 3fr; }
+.da-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); min-width: 0; }
+.da-grid--user { grid-template-columns: minmax(0, 2fr) minmax(60px, 1fr) minmax(0, 2fr); }
+.da-persona-role-aliases { display: grid; gap: 8px; grid-template-columns: 2fr 3fr; min-width: 0; }
 /* Fields that grow sit outside the grid: a grid row is content-sized and would
    pin the textarea to its minimum. */
 .da-field--grow { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }

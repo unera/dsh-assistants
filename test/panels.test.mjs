@@ -58,6 +58,18 @@ function loadBundle() {
 }
 
 /** Walk the element tree, calling function components, so a bad reference throws. */
+function findRaw(node, predicate, found = []) {
+  if (node === null || node === undefined || node === false) return found;
+  if (Array.isArray(node)) {
+    for (const child of node) findRaw(child, predicate, found);
+    return found;
+  }
+  if (typeof node !== 'object') return found;
+  if (predicate(node)) found.push(node);
+  if (node.type && typeof node.type !== 'function') findRaw(node.children, predicate, found);
+  return found;
+}
+
 function expand(node, depth = 0) {
   if (node === null || node === undefined || node === false) return [];
   if (Array.isArray(node)) return node.flatMap((child) => expand(child, depth));
@@ -135,6 +147,26 @@ for (const scenario of scenarios) {
     assert.ok(nodes.length > 0, 'something was rendered');
   });
 }
+
+test('persona details keep the textarea inside its tab frame', () => {
+  const exports = loadBundle();
+  hookSeq = [0, 'details', 'u-1', ''];
+  hookIndex = 0;
+  const tree = exports.PersonaScreen(propsFor({ isUserScreen: true, list: [user] }));
+  const details = findRaw(tree, (node) => node.type === 'div' && node.props?.className === 'da-details da-tabpanel');
+  assert.equal(details.length, 1);
+  const textareas = findRaw(details[0], (node) => node.type === 'textarea');
+  assert.equal(textareas.length, 1);
+  assert.equal(textareas[0].props.className, 'da-area');
+  assert.equal(textareas[0].props.style, undefined, 'textarea does not carry a layout minimum');
+  const userGrid = findRaw(details[0], (node) => node.type === 'div' && node.props?.className === 'da-grid da-grid--user');
+  assert.equal(userGrid.length, 1);
+  assert.equal(userGrid[0].children.length, 3, 'name, icon and access mode share the first row');
+  const aliases = findRaw(details[0], (node) => node.type === 'input' && node.props?.title === 'persona.aliasesHint');
+  assert.equal(aliases.length, 1);
+  const visibleHints = findRaw(details[0], (node) => node.type === 'span' && node.props?.id === 'persona-aliases-hint');
+  assert.equal(visibleHints.length, 0, 'aliases help is not in the vertical flow');
+});
 
 test('the preview tab does not drag the details panel along', () => {
   const exports = loadBundle();

@@ -57,6 +57,20 @@ test('a second mount does not add a duplicate element', () => {
   assert.equal(document.head.children.length, 0);
 });
 
+test('details sizing belongs to the tab frame, not the textarea', () => {
+  assert.match(CSS, /\.da-details[^\n]*min-height: max\(50%, 220px\)/);
+  assert.match(CSS, /\.da-details[^\n]*min-width: 0/);
+  assert.match(CSS, /\.da-details[^\n]*max-width: 100%/);
+  assert.match(CSS, /\.da-details[^\n]*overflow: hidden/);
+  assert.match(CSS, /\.da-area \{[^}]*min-height: 0/);
+  assert.doesNotMatch(CSS, /\.da-area \{[^}]*min-height: 110px/);
+});
+
+test('virtual-user first row reserves 40/20/40 for name, icon and access', () => {
+  assert.match(CSS, /\.da-grid--user \{ grid-template-columns: minmax\(0, 2fr\) minmax\(60px, 1fr\) minmax\(0, 2fr\);/);
+  assert.match(CSS, /\.da-grid--user > \.da-field:nth-child\(3\) \{ grid-column: 1 \/ -1; \}/);
+});
+
 test('no document means no crash', () => {
   const dispose = mountStyle(undefined);
   assert.equal(typeof dispose, 'function');
