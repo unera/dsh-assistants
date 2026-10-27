@@ -5,6 +5,24 @@ and keeps the memory of that pair. It is useful when one DSH installation serves
 several assistants, people, bots, or scheduled jobs and each session needs a
 predictable persona without changing the underlying agent preset.
 
+## Why this is useful
+
+One DSH installation can be shared by several people while giving each person an
+independent assistant and pair-specific context. For setups that would otherwise
+need several separate installations of products such as OpenClaw, one DSH host can
+provide the same kind of separation through session routing and virtual users,
+without claiming to replace every feature of those products.
+
+The administration UI is the place to create and manage assistant and virtual-user
+variants. This is also useful for subagent workflows: you can define roles such as
+architect, programmer, and reviewer, then ask for a sequence such as “let the
+architect design a plan, then let the programmer implement it”. Each subagent is
+resolved with the prompt configured for the selected role.
+
+Every assistant has its own pair-scoped memory: what it knows about a user and how
+that user asks it to respond. The memory follows the assistant–user pair rather
+than the transport or bot.
+
 This package contains the host plugin and the browser client bundle. It does not
 patch DSH core and it does not replace the host's preset, tool, delegation, or
 transport implementation.
@@ -57,10 +75,10 @@ line. A rule never assigns both axes.
 The prompt the model sees is one section with four parts, each dropped when empty:
 
 ```
-# кто ты                                  the assistant's own text
-# с кем ты общаешься                       user prompt + facts
-# о том, с кем ты общаешься…               memory au:<assistant>:<user>
-# дополнительные сведения о тебе…          memory ua:<user>:<assistant>
+# who you are                             the assistant's own text
+# who you are talking to                  user prompt + facts
+# about the person you are talking to      memory au:<assistant>:<user>
+# additional information about you         memory ua:<user>:<assistant>
 ```
 
 Memory is keyed by the **pair**, never by the bot: the bot is transport. There are
