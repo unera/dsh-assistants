@@ -1,8 +1,47 @@
 # @dr-co/dsh-assistants
 
-Give every session a **who answers** and a **who is asking**, and keep the memory of
-that pair. Host part only: one prompt section, one matching engine, one memory tool,
-and an HTTP surface a settings card can drive later.
+A DSH bundle/plugin that gives every session a **who answers** and a **who is asking**,
+and keeps the memory of that pair. It is useful when one DSH installation serves
+several assistants, people, bots, or scheduled jobs and each session needs a
+predictable persona without changing the underlying agent preset.
+
+This package contains the host plugin and the browser client bundle. It does not
+patch DSH core and it does not replace the host's preset, tool, delegation, or
+transport implementation.
+
+## Installation and bundle metadata
+
+Install the package using the normal plugin/bundle mechanism of the DSH host. The
+package is self-describing: `package.json` declares the `dsh.bundle.patch` metadata,
+and `cordis.patch.yml` inserts the `dsh-assistants` row into the host's plugin list.
+The same package metadata declares the browser entry as `dsh.client`; the host loads
+`lib/client.js` when the Web client is available. No manual edit to `index.html` or
+DSH core is required.
+
+The bundle is intentionally opt-in through the host's plugin list. Its state is
+kept separately from DSH core and can be disabled or removed by the host's ordinary
+plugin controls. If a host does not implement the DSH bundle/plugin metadata
+loader, this package cannot install itself there; use a host version that supports
+that loader rather than applying the patch by hand.
+
+## Compatibility and limitations
+
+The plugin uses public host services and optional integrations only. It does not
+promise an official DSH core patch API. In particular:
+
+- identity lookup for IM sessions requires the host's `dshIm.describeConversation`;
+  without it, only the transport can be identified;
+- cron identity requires a schedule entry with a matching `sessionId`;
+- the `subagentPersona.resolve` composition hook is used only when the host exposes
+  `ctx.provide`; older hosts keep inherited assistant behaviour;
+- unavailable browser slots are reported and skipped, so the settings card and
+  composer controls may be absent on older Web hosts;
+- the client bundle is Web-only; the host part can still provide prompt, memory, and
+  HTTP functionality without the browser client.
+
+The fallback behaviour is deliberate: missing optional services do not make the
+plugin claim that DSH core supports a new API, and they do not prevent the rest of
+the plugin from loading.
 
 ## What it models
 
@@ -130,13 +169,17 @@ through the public slot registry.
 Strings live in `src/client/locales.js` (ru / en / zh); a test compares the key sets
 so a translation cannot silently miss a key.
 
-### Build
+### Build and tests
 
 ```sh
 npm install          # esbuild only
 npm run build        # writes lib/client.js
-npm test             # unit tests for the pure helpers + dictionary parity
+npm test             # full Node test suite, including the built bundle
+npm pack --dry-run    # inspect the public package file list
 ```
+
+The CI job runs the build before the tests and checks the package with
+`npm pack --dry-run`. The package does not publish or install anything by itself.
 
 The build is a single esbuild pass plus the `window.__ModuleLoader__` wrapper the
 shell expects, so `lib/client.js` is reproducible from `src/client/`.
