@@ -65,4 +65,7 @@ test('prompt includes directory and launch instruction', () => {
   assert.match(rendered.text, /Веди себя как личность из нижележащего описания/);
   assert.match(rendered.text, /Сабагентов можно запускать по имени, роли или дополнительному имени/);
   assert.match(rendered.text, /# Задание и правила/);
+  assert.match(rendered.text, /Сначала ответь на текущий вопрос/);
+  assert.match(rendered.text, /Вебформа и preview показывают output плагина/);
+  assert.match(rendered.text, /Вставь результат дословно/);
 });
