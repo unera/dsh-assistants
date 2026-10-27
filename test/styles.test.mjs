@@ -78,7 +78,7 @@ test('virtual-user first row lets every field shrink inside its grid cell', () =
 
 test('icon control group has a flexible input without a content minimum', () => {
   assert.match(CSS, /\.da-icon-field \{[^}]*box-sizing: border-box;[^}]*max-width: 100%;[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*width: 100%;/);
-  assert.match(CSS, /\.da-icon-field \.da-input \{[^}]*flex: 1 1 0;[^}]*min-width: 0;[^}]*max-width: 100%;[^}]*width: 0;/);
+  assert.match(CSS, /\.da-icon-field \.da-icon-input \{[^}]*flex: 1 1 0;[^}]*min-width: 0;[^}]*max-width: 100%;[^}]*width: 0;/);
   assert.match(CSS, /\.da-icon-field \.da-button \{[^}]*flex: 0 0 28px;[^}]*width: 28px;/);
 });
 
