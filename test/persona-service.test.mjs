@@ -29,6 +29,21 @@ test('subagentPersona resolves one target id using parent session context', asyn
   assert.ok(finalPrompt.indexOf('## кто ты') < finalPrompt.indexOf('# Задание и правила'));
 });
 
+test('subagentPersona prefers the scheduled session id over an agent id', async () => {
+  const { home, store, log } = storeWith(stateWith({
+    sessions: { 'session-scheduled': { assistant: 'a-kesha', user: 'u-unera', source: 'manual' } }
+  }));
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  store.addMemory('au:a-ada:u-unera', 'scheduled pair memory');
+  const service = createSubagentPersonaResolver({ store, resolver });
+  const text = await service.resolve('a-ada', {
+    parent: { id: 'agent-child', session: { id: 'session-scheduled' } },
+    child: {}
+  });
+  assert.match(text, /scheduled pair memory/);
+});
+
 test('subagentPersona empty target falls back to parent assistant', async () => {
   const { home, store, log } = storeWith(stateWith({
     sessions: { 'parent-1': { assistant: 'a-kesha', user: 'u-unera', source: 'manual' } }
