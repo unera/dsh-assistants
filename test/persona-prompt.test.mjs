@@ -32,8 +32,8 @@ test('persona_prompt returns target persona, pair au/ua memory, and no mneme dat
   assert.doesNotMatch(result.text, /must never be included/);
   assert.match(result.text, /# доступные ассистенты и пользователи/);
   assert.match(result.text, /Сабагентов можно запускать по имени/);
-  assert.match(result.text, /Действуй как выбранная persona/);
-  assert.match(result.text, /Кеша \(assistant/);
+  assert.match(result.text, /Веди себя как личность из нижележащего описания/);
+  assert.match(result.text, /Кеша \(assistant; id: a-kesha; role:/);
   assert.ok(result.text.indexOf('# кто ты') < result.text.indexOf('# с кем ты общаешься'));
   assert.ok(result.text.indexOf('# с кем ты общаешься') < result.text.indexOf('# доступные ассистенты и пользователи'));
   assert.ok(result.text.indexOf('# доступные ассистенты и пользователи') < result.text.indexOf('# о том, с кем ты общаешься'));

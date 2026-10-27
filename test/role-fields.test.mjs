@@ -60,7 +60,9 @@ test('prompt includes directory and launch instruction', () => {
     includeMemoryRules: false
   });
   assert.match(rendered.text, /доступные ассистенты и пользователи/);
-  assert.match(rendered.text, /Kesha \(assistant; role: assistant; aliases: helper\)/);
-  assert.match(rendered.text, /Marish \(user; role: Marish; aliases: Marish\)/);
+  assert.match(rendered.text, /Kesha \(assistant; id: a-1; role: assistant; aliases: helper\)/);
+  assert.match(rendered.text, /Marish \(user; id: u-1; role: Marish; aliases: Marish\)/);
+  assert.match(rendered.text, /Веди себя как личность из нижележащего описания/);
   assert.match(rendered.text, /Сабагентов можно запускать по имени, роли или дополнительному имени/);
+  assert.match(rendered.text, /# Задание и правила/);
 });
