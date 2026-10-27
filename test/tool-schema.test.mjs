@@ -57,7 +57,7 @@ async function hostTools() {
 
 test('tool schemas use single type strings (DSH rejects type arrays)', () => {
   const { definitions, dispose } = registeredDefinitions();
-  assert.deepEqual(definitions.map((d) => d.name), ['memory_save']);
+  assert.deepEqual(definitions.map((d) => d.name), ['pair_memory_save']);
   for (const definition of definitions) {
     assert.deepEqual(typeArrays(definition.parameters), [], `${definition.name} parameters`);
     assert.deepEqual(typeArrays(definition.output.schema), [], `${definition.name} output`);
@@ -67,9 +67,9 @@ test('tool schemas use single type strings (DSH rejects type arrays)', () => {
 
 test('a rejected tool is logged, not thrown', () => {
   const { warnings, dispose } = registeredDefinitions(() => {
-    throw new Error('tool "memory_save" is already registered');
+    throw new Error('tool "pair_memory_save" is already registered');
   });
-  assert.ok(warnings.some((w) => w.includes('cannot register memory_save')));
+  assert.ok(warnings.some((w) => w.includes('cannot register pair_memory_save')));
   dispose?.();
 });
 
@@ -83,5 +83,13 @@ test('the installed DSH host accepts every tool definition', async (t) => {
   for (const definition of definitions) {
     assert.doesNotThrow(() => host.assertSupportedJsonSchema(definition.output.schema), definition.name);
   }
+  dispose?.();
+});
+
+test('the memory tool does not collide with dsh-mneme tool names', () => {
+  const mneme = ['memory_save', 'memory_search', 'memory_list', 'memory_get', 'memory_update',
+    'memory_delete', 'memory_forget', 'memory_archive', 'memory_register_document', 'memory_runtime'];
+  const { definitions, dispose } = registeredDefinitions();
+  for (const definition of definitions) assert.equal(mneme.includes(definition.name), false, definition.name);
   dispose?.();
 });

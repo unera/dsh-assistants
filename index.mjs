@@ -43,7 +43,9 @@ export const inject = ['systemPrompt', 'tools'];
 export const PLUGIN_NAME = 'dsh-assistants';
 export const SECTION_NAME = 'dsh-assistants:personas';
 export const SECTION_ORDER = 120;
-export const TOOL_NAME = 'memory_save';
+// Not `memory_save`: that name belongs to dsh-mneme, and a duplicate makes
+// tools.register() throw for whichever plugin registers second.
+export const TOOL_NAME = 'pair_memory_save';
 
 const PACKAGE_DEFAULTS = new URL('./defaults.json', import.meta.url);
 

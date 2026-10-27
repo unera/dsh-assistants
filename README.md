@@ -86,8 +86,8 @@ two buckets and only two:
 
 | key | meaning | written by |
 | --- | --- | --- |
-| `au:<assistant>:<user>` | what this assistant knows about this person | the model, via `memory_save` |
-| `ua:<user>:<assistant>` | how this person wants this assistant to answer | the model, via `memory_save` |
+| `au:<assistant>:<user>` | what this assistant knows about this person | the model, via `pair_memory_save` |
+| `ua:<user>:<assistant>` | how this person wants this assistant to answer | the model, via `pair_memory_save` |
 
 Each bucket also has a **summary** — `rau:<assistant>:<user>` for `au:`,
 `rua:<user>:<assistant>` for `ua:` — and the prompt prints the summary when it
