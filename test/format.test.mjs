@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { aboutUserKey, forUserKey } from '../src/client/memoryKeys.js';
+
 import {
   CONDITION_FIELDS,
   HOST_TRANSPORTS,
@@ -444,10 +446,10 @@ test('a single rule cannot be moved, and the ends are blocked', () => {
   assert.equal(moveItem(two, 1, 2), two, 'the last rule cannot move down');
 });
 
-test('only the selected inner panel is rendered, and users have just one', () => {
+test('only the selected inner panel is rendered for both persona axes', () => {
   assert.equal(innerPanel('details', false), 'details');
   assert.equal(innerPanel('preview', false), 'preview');
-  assert.equal(innerPanel('preview', true), 'details', 'a virtual user has no prompt preview');
+  assert.equal(innerPanel('preview', true), 'preview', 'a virtual user has a prompt preview');
   assert.equal(innerPanel(undefined, false), 'details');
 });
 
@@ -462,6 +464,11 @@ test('memory rows can be reordered, edited and removed without touching the othe
   assert.deepEqual(removeMemoryRow(rows, 0).map((row) => row.id), ['m2', 'm3']);
   assert.equal(editMemoryRow(rows, 9, 'x'), rows, 'an out-of-range edit is a no-op');
   assert.equal(removeMemoryRow(rows, -1), rows);
+});
+
+test('user-only memory uses the empty assistant context keys', () => {
+  assert.equal(aboutUserKey('', 'u-1'), 'au::u-1');
+  assert.equal(forUserKey('', 'u-1'), 'ua:u-1:');
 });
 
 test('the memory payload drops empty lists and keeps the order', () => {
@@ -479,7 +486,7 @@ test('the three inner panels are chosen one at a time, in order', () => {
   assert.equal(innerPanel('details', false), 'details');
   assert.equal(innerPanel('memory', false), 'memory');
   assert.equal(innerPanel('preview', false), 'preview');
-  assert.equal(innerPanel('memory', true), 'details', 'a virtual user has no tabs');
+  assert.equal(innerPanel('memory', true), 'memory', 'a virtual user has memory tabs');
 });
 
 test('sentinel choices stay empty independently from the preset', () => {

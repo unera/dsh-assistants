@@ -116,7 +116,9 @@ const scenarios = [
       'ua:u-1:a-1': [{ id: 'm2', text: 'как отвечать', at: 2 }]
     }
   },
-  { name: 'virtual user, details', seq: [0, 'details', ''], isUserScreen: true, list: [user] }
+  { name: 'virtual user, details', seq: [0, 'details', 'u-1', ''], isUserScreen: true, list: [user] },
+  { name: 'virtual user, memory without assistant', seq: [0, 'memory', 'u-1', ''], isUserScreen: true, list: [user] },
+  { name: 'virtual user, preview with assistant context', seq: [0, 'preview', 'u-1', 'a-1'], isUserScreen: true, list: [user] }
 ];
 
 for (const scenario of scenarios) {

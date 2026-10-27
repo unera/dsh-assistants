@@ -581,8 +581,7 @@ export function botsForState(stateBots, fallback = null) {
  * One panel at a time: the inactive one is not rendered at all, so nothing from the
  * details form can stay in the flow under the preview.
  */
-export function innerPanel(inner, isUserScreen = false) {
-  if (isUserScreen) return 'details';
+export function innerPanel(inner, _isUserScreen = false) {
   if (inner === 'preview') return 'preview';
   return inner === 'memory' ? 'memory' : 'details';
 }

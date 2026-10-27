@@ -6,11 +6,11 @@
 // rows it is editing, so it is duplicated here in one place only.
 
 export function aboutUserKey(assistantId, userId) {
-  if (!assistantId || !userId) return null;
-  return `au:${assistantId}:${userId}`;
+  if (!userId) return null;
+  return `au:${assistantId ?? ''}:${userId}`;
 }
 
 export function forUserKey(assistantId, userId) {
-  if (!assistantId || !userId) return null;
-  return `ua:${userId}:${assistantId}`;
+  if (!userId) return null;
+  return `ua:${userId}:${assistantId ?? ''}`;
 }

@@ -367,9 +367,13 @@ function MemoryRow({ t, row, index, count, editing, onStartEdit, onCancelEdit, o
 function MemoryPanel({
   t,
   assistant,
+  assistants = [],
   users,
   userId,
   onUserChange,
+  assistantId = '',
+  onAssistantChange = () => {},
+  isUserScreen = false,
   memory,
   summaries = {},
   onChange,
@@ -384,9 +388,11 @@ function MemoryPanel({
   // in the page would re-render every keystroke of a 1200-character field.
   const summaryDraft = useRef('');
 
-  const user = users.find((entry) => entry.id === userId) ?? null;
-  const aboutKey = user === null ? null : aboutUserKey(assistant?.id, user.id);
-  const forKey = user === null ? null : forUserKey(assistant?.id, user.id);
+  const user = isUserScreen ? (users.find((entry) => entry.id === userId) ?? null) : null;
+  const selectedAssistant = isUserScreen ? (assistants.find((entry) => entry.id === assistantId) ?? null) : assistant;
+  const selectedUser = isUserScreen ? user : (users.find((entry) => entry.id === userId) ?? null);
+  const aboutKey = selectedUser === null ? null : aboutUserKey(selectedAssistant?.id ?? '', selectedUser.id);
+  const forKey = selectedUser === null ? null : forUserKey(selectedAssistant?.id ?? '', selectedUser.id);
 
   const rowsOf = (key) => (key === null ? [] : memoryRows(memory, key));
 
@@ -399,17 +405,17 @@ function MemoryPanel({
   };
 
   const summaryOf = (kind) => {
-    if (user === null) return null;
-    const summaryKey = kind === 'au' ? `rau:${assistant?.id}:${user.id}` : `rua:${user.id}:${assistant?.id}`;
+    if (selectedUser === null) return null;
+    const summaryKey = kind === 'au' ? `rau:${selectedAssistant?.id ?? ''}:${selectedUser.id}` : `rua:${selectedUser.id}:${selectedAssistant?.id ?? ''}`;
     return { key: summaryKey, entry: summaries?.[summaryKey] ?? null };
   };
 
   const refresh = async (kind) => {
-    if (user === null) return;
+    if (selectedUser === null) return;
     setBusy(kind);
     setNote(null);
     try {
-      const answer = await onRefreshSummary({ kind, assistantId: assistant?.id, userId: user.id });
+      const answer = await onRefreshSummary({ kind, assistantId: selectedAssistant?.id ?? '', userId: selectedUser.id });
       if (answer?.ok === false) setNote(answer.error ?? 'llm-unavailable');
     } catch (failure) {
       setNote(failure?.message ?? String(failure));
@@ -481,7 +487,7 @@ function MemoryPanel({
             className: 'da-button da-button--icon da-button--square',
             title: t('memory.refresh'),
             'aria-label': t('memory.refresh'),
-            disabled: busy !== null || user === null,
+            disabled: busy !== null || selectedUser === null || selectedAssistant === null,
             onClick: () => refresh(kind)
           }, '🗘'),
           h('button', {
@@ -489,7 +495,7 @@ function MemoryPanel({
             className: 'da-button da-button--icon da-button--square',
             title: t('memory.edit'),
             'aria-label': t('memory.edit'),
-            disabled: user === null,
+            disabled: selectedUser === null,
             onClick: () => {
               summaryDraft.current = summary?.entry?.text ?? '';
               setEditing({ kind: `${kind}-summary`, index: 0 });
@@ -540,12 +546,16 @@ function MemoryPanel({
       'div',
       { className: 'da-preview__selects' },
       field(
-        t('preview.forUser'),
+        t(isUserScreen ? 'preview.forAssistant' : 'preview.forUser'),
         h(
           'select',
-          { className: 'da-input', value: userId, onChange: (event) => onUserChange(event.target.value) },
-          h('option', { key: '__none', value: '' }, t('preview.noUser')),
-          ...users.map((entry) => h('option', { key: entry.id, value: entry.id }, entry.name || entry.id))
+          {
+            className: 'da-input',
+            value: isUserScreen ? assistantId : userId,
+            onChange: (event) => (isUserScreen ? onAssistantChange(event.target.value) : onUserChange(event.target.value))
+          },
+          h('option', { key: '__none', value: '' }, t(isUserScreen ? 'preview.noAssistant' : 'preview.noUser')),
+          ...(isUserScreen ? assistants : users).map((entry) => h('option', { key: entry.id, value: entry.id }, entry.name || entry.id))
         )
       )
     ),
@@ -591,7 +601,7 @@ function numbersLine(t, parts, full) {
 }
 
 /** The second inner tab of an assistant: what the model would actually see. */
-function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => {} }) {
+function PromptPreview({ t, assistant, assistants = [], users, userId = '', onUserChange = () => {}, assistantId = '', onAssistantChange = () => {}, isUserScreen = false }) {
   const [text, setText] = useState('');
   const [full, setFull] = useState(null);
   const [parts, setParts] = useState([]);
@@ -599,10 +609,10 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (assistant?.id === undefined) return undefined;
+    if ((assistant?.id === undefined && !isUserScreen) || (assistant?.id === undefined && userId === '')) return undefined;
     let alive = true;
     setBusy(true);
-    getPreview({ assistant: assistant.id, user: userId, full: true })
+    getPreview({ assistant: assistant?.id ?? '', user: userId })
       .then((answer) => {
         if (!alive) return;
         setText(String(answer?.text ?? ''));
@@ -620,7 +630,7 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
     return () => {
       alive = false;
     };
-  }, [assistant?.id, userId]);
+  }, [assistant?.id, userId, isUserScreen]);
 
   const optionsFor = (list, noneLabel) => [
     h('option', { key: '__none', value: '' }, noneLabel),
@@ -634,11 +644,15 @@ function PromptPreview({ t, assistant, users, userId = '', onUserChange = () => 
       'div',
       { className: 'da-preview__selects' },
       field(
-        t('preview.forUser'),
+        t(isUserScreen ? 'preview.forAssistant' : 'preview.forUser'),
         h(
           'select',
-          { className: 'da-input', value: userId, onChange: (event) => onUserChange(event.target.value) },
-          optionsFor(users, t('preview.noUser'))
+          {
+            className: 'da-input',
+            value: isUserScreen ? assistantId : userId,
+            onChange: (event) => (isUserScreen ? onAssistantChange(event.target.value) : onUserChange(event.target.value))
+          },
+          optionsFor(isUserScreen ? assistants : users, t(isUserScreen ? 'preview.noAssistant' : 'preview.noUser'))
         )
       )
     ),
@@ -685,7 +699,8 @@ export function PersonaScreen(props) {
   const [inner, setInner] = useState('details');
   // Kept here, not inside the preview: switching tabs unmounts it, and the chosen
   // user must still be chosen when the person comes back.
-  const [previewUser, setPreviewUser] = useState('');
+  const [previewUser, setPreviewUser] = useState(isUserScreen ? list[0]?.id ?? '' : '');
+  const [previewAssistant, setPreviewAssistant] = useState('');
   const fileInput = useRef(null);
   const current = list[selected] ?? null;
 
@@ -836,9 +851,7 @@ export function PersonaScreen(props) {
       : h(
           'article',
           { className: 'da-card da-card--form' },
-          isUserScreen
-            ? null
-            : h(
+          h(
                 'div',
                 { className: 'da-inner-tabs', role: 'tablist', 'aria-label': title },
                 ...[
@@ -864,10 +877,14 @@ export function PersonaScreen(props) {
           innerPanel(inner, isUserScreen) === 'memory'
             ? h(MemoryPanel, {
                 t,
-                assistant: current,
+                assistants,
+                assistant: isUserScreen ? assistants.find((entry) => entry.id === previewAssistant) ?? null : current,
                 users,
-                userId: previewUser,
+                userId: isUserScreen ? current.id : previewUser,
                 onUserChange: setPreviewUser,
+                assistantId: previewAssistant,
+                onAssistantChange: setPreviewAssistant,
+                isUserScreen,
                 memory,
                 summaries,
                 onChange: onMemoryChange,
@@ -877,10 +894,14 @@ export function PersonaScreen(props) {
             : innerPanel(inner, isUserScreen) === 'preview'
             ? h(PromptPreview, {
                 t,
-                assistant: current,
+                assistants,
+                assistant: isUserScreen ? assistants.find((entry) => entry.id === previewAssistant) ?? null : current,
                 users,
-                userId: previewUser,
-                onUserChange: setPreviewUser
+                userId: isUserScreen ? current.id : previewUser,
+                onUserChange: setPreviewUser,
+                assistantId: previewAssistant,
+                onAssistantChange: setPreviewAssistant,
+                isUserScreen
               })
             : h(
                 'div',

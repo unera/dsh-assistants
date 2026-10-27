@@ -44,8 +44,9 @@ export const reportClient = (report) =>
   request('/client-report', { method: 'POST', body: JSON.stringify(report) }).catch(() => null);
 
 /** What the model would actually see for this pair; read-only, no state change. */
-export const getPreview = ({ assistant, user = '' }) => {
-  const params = new URLSearchParams({ assistant });
+export const getPreview = ({ assistant = '', user = '' }) => {
+  const params = new URLSearchParams();
+  if (assistant !== '') params.set('assistant', assistant);
   if (user !== '') params.set('user', user);
   return request(`/preview?${params.toString()}`);
 };

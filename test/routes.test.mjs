@@ -226,6 +226,18 @@ test('a preview without a user has no user section and no memory', async () => {
   assert.doesNotMatch(answer.json.text, /знание про UNera/);
 });
 
+test('the preview renders a virtual user without assistant context', async () => {
+  const { routes, store } = harness();
+  store.addMemory('au::u-unera', 'общая память UNera');
+  store.addMemory('ua:u-unera:', 'общие правила ответа');
+  const answer = await call(routes.handler, 'GET', '/__as/preview?user=u-unera');
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.assistant, null);
+  assert.match(answer.json.text, /Имя — UNera/);
+  assert.match(answer.json.text, /общая память UNera/);
+  assert.match(answer.json.text, /общие правила ответа/);
+});
+
 test('the preview shows both pair memories, and another assistant\'s memory never leaks', async () => {
   const { routes, store } = harness();
   store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'Кеша знает: UNera любит краткость');
