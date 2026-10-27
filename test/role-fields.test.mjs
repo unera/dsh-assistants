@@ -62,7 +62,7 @@ test('prompt includes directory and launch instruction', () => {
   assert.match(rendered.text, /доступные ассистенты и пользователи/);
   assert.match(rendered.text, /Kesha \(ассистент; идентификатор: a-1; роль: assistant; дополнительные имена: helper\)/);
   assert.match(rendered.text, /Marish \(пользователь; идентификатор: u-1; роль: Marish; дополнительные имена: Marish\)/);
-  assert.match(rendered.text, /Веди себя как личность из нижележащего описания/);
+  assert.doesNotMatch(rendered.text, /# Действуй как выбранная персона/);
   assert.match(rendered.text, /# Запуск сабагентов/);
   assert.match(rendered.text, /Для запуска сабагента используй идентификатор/);
   assert.match(rendered.text, /\[Вставь сюда результат вызова persona_prompt\]/);

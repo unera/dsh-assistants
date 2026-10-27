@@ -33,8 +33,10 @@ test('persona_prompt returns target persona, pair au/ua memory, and no mneme dat
     user,
     aboutUser: store.memoryOf('au:a-ada:u-unera'),
     forUser: store.memoryOf('ua:u-unera:a-ada'),
-    availableAssistants: store.state.assistants,
+    availableAssistants: [],
     availableUsers: [],
+    sections: ['assistant', 'user'],
+    includeMemoryRules: false,
     includePersonaDirective: false
   });
   assert.equal(demoteHeadings(direct.text), result.text);
@@ -49,16 +51,12 @@ test('persona_prompt returns target persona, pair au/ua memory, and no mneme dat
   assert.match(result.text, /Ada should be concise/);
   assert.doesNotMatch(result.text, /must never be included/);
   assert.match(result.text, /## кто ты/);
-  assert.match(result.text, /## доступные ассистенты и пользователи/);
-  assert.match(result.text, /## Запуск сабагентов/);
-  assert.match(result.text, /Для запуска сабагента используй идентификатор/);
-  assert.doesNotMatch(result.text, /- UNera \(user;/);
+  assert.doesNotMatch(result.text, /доступные ассистенты|Запуск сабагентов|Для запуска сабагента/);
   assert.doesNotMatch(result.text, /Действуй как выбранная персона/);
-  assert.match(result.text, /Кеша \(ассистент; идентификатор: a-kesha; роль:/);
+  assert.doesNotMatch(result.text, /как вести память/);
+  assert.doesNotMatch(result.text, /- Кеша \(ассистент;/);
   assert.doesNotMatch(result.text.replace(/```markdown[\s\S]*?```/g, ''), /^# (?!#)/m);
   assert.ok(result.text.indexOf('## кто ты') < result.text.indexOf('## с кем ты общаешься'));
-  assert.ok(result.text.indexOf('## с кем ты общаешься') < result.text.indexOf('## доступные ассистенты и пользователи'));
-  assert.ok(result.text.indexOf('## доступные ассистенты и пользователи') < result.text.indexOf('## о том, с кем ты общаешься'));
 });
 
 test('empty target falls back to current assistant id', () => {
@@ -100,4 +98,7 @@ test('persona_prompt HTTP route accepts one target and returns base prompt', asy
   assert.match(result.text, /Твоё имя — Ада/);
   assert.match(result.text, /HTTP assistant text/);
   assert.match(result.text, /## HTTP assistant heading/);
+  assert.doesNotMatch(result.text, /Запуск сабагентов|доступные ассистенты|Для запуска сабагента/);
+  const direct = buildPersonaPrompt({ store, resolver, targetId: 'a-ada', sessionId: 'session-1' });
+  assert.equal(result.text, direct.text);
 });

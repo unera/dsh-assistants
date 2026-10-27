@@ -709,6 +709,10 @@ test('the section is registered once and its text() counts calls', () => {
 
   const text = sections[0].text({ agent: { id: 'session-1', session: { id: 'session-1' } } });
   assert.equal(typeof text, 'string');
+  assert.match(text, /# кто ты/);
+  assert.match(text, /# с кем ты общаешься/);
+  assert.match(text, /# Запуск сабагентов/);
+  assert.equal((text.match(/# Действуй, как персона, описанная в этом разделе/g) ?? []).length, 1);
   const stats = plugin.sectionStatsOf();
   assert.equal(stats.calls, 1);
   assert.equal(stats.lastCall.session, 'session-1');
