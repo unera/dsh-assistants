@@ -28,10 +28,11 @@ import { resolveAxis as rulesResolve } from './lib/rules.mjs';
 import { findById } from './lib/model.mjs';
 import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { createFullPromptPreview } from './lib/fullPrompt.mjs';
-import { renderPrompt, DEFAULT_LIMIT } from './lib/prompt.mjs';
+import { DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 import { buildPersonaPrompt } from './lib/personaPrompt.mjs';
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
+import { assistantsPrompt } from './lib/assistantsPrompt.mjs';
 
 export const name = 'dsh-assistants';
 
@@ -181,11 +182,24 @@ export function createPlugin(config = {}, deps = {}) {
   const activeSessions = new Set();
 
   const resolver = createResolver({ store, identity: identityProxy, log });
+  // Fork with `assistant`: the chosen assistant, the user of the parent session.
   const subagentPersona = createSubagentPersonaResolver({
-    store,
-    resolver,
-    language: settings.promptLanguage,
-    limit: settings.promptLimit
+    userOfParent: (parent) => {
+      const sessionId = sessionIdOf(parent);
+      return sessionId === null ? null : pairFor(sessionId, parent).resolved.user?.id ?? null;
+    },
+    promptFor: ({ assistantId, userId }) => {
+      const rendered = assistantsPrompt({
+        store,
+        assistantId,
+        userId,
+        language: settings.promptLanguage,
+        limit: settings.promptLimit
+      });
+      // An unknown assistant (deleted mid-flight, bad id) is an empty prompt:
+      // the host reports PERSONA_UNAVAILABLE instead of forking a user-only persona.
+      return rendered.assistant === null ? '' : rendered.text;
+    }
   });
   const clientReports = { last: null };
   let bots = deps.bots ?? null;
@@ -344,7 +358,8 @@ export function createPlugin(config = {}, deps = {}) {
     };
   }
 
-  function promptFor(sessionId, agent = null) {
+  /** Which (assistant, user) pair a session runs under: binding, picker or rules. */
+  function pairFor(sessionId, agent = null) {
     const keys = sessionKeysOf(sessionId, agent);
     const hasBinding = (entry) =>
       entry !== undefined &&
@@ -396,16 +411,16 @@ export function createPlugin(config = {}, deps = {}) {
       }
     }
 
-    const memories = memory.memoriesFor({ store, resolved, parent: parentResolvedOf(agent) });
-    const rendered = renderPrompt({
-      assistant: resolved.assistant,
-      user: resolved.user,
-      aboutUser: memories.aboutUser,
-      forUser: memories.forUser,
-      parentAboutUser: memories.parentAboutUser,
-      parentForUser: memories.parentForUser,
-      availableAssistants: store.state.assistants,
-      availableUsers: store.state.users,
+    return { keys, boundKey, resolved, source };
+  }
+
+  function promptFor(sessionId, agent = null) {
+    const { keys, boundKey, resolved, source } = pairFor(sessionId, agent);
+    const rendered = assistantsPrompt({
+      store,
+      assistantId: resolved.assistant?.id ?? null,
+      userId: resolved.user?.id ?? null,
+      parent: parentResolvedOf(agent),
       limit: settings.promptLimit,
       language: settings.promptLanguage
     });
@@ -691,6 +706,11 @@ export function createPlugin(config = {}, deps = {}) {
               source: null
             };
             if (sessionId === null) return '';
+            // A fork with `assistant` already got its persona from subagentPersona.
+            if (subagentPersona.owns(context?.agent)) {
+              sectionStats.lastCall = { ...sectionStats.lastCall, source: 'subagentPersona' };
+              return '';
+            }
             const rendered = promptFor(sessionId, context?.agent);
             sectionStats.lastCall = { ...sectionStats.lastCall, ...(lastRender.current ?? {}), chars: rendered.text.length };
             sectionStats.chars = rendered.text.length;

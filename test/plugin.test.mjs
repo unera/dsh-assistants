@@ -748,8 +748,10 @@ test('the section is registered once and its text() counts calls', () => {
   assert.equal(typeof text, 'string');
   assert.match(text, /# кто ты/);
   assert.match(text, /# с кем ты общаешься/);
-  assert.match(text, /# Запуск сабагентов/);
-  assert.equal((text.match(/# Действуй, как персона, описанная в этом разделе/g) ?? []).length, 1);
+  // The directory and the launch rules are gone from the section.
+  assert.doesNotMatch(text, /# Запуск сабагентов/);
+  assert.doesNotMatch(text, /# доступные ассистенты и пользователи/);
+  assert.doesNotMatch(text, /persona_prompt/);
   const stats = plugin.sectionStatsOf();
   assert.equal(stats.calls, 1);
   assert.equal(stats.lastCall.session, 'session-1');
