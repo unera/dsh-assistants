@@ -454,7 +454,9 @@ export function createPlugin(config = {}, deps = {}) {
           properties: {
             ok: { type: 'boolean' },
             assistantId: { type: 'string' },
-            userId: { type: ['string', 'null'] },
+            // DSH accepts only a single type string here: a type array makes
+            // tools.register() throw and the tool silently disappears.
+            userId: { type: 'string' },
             text: { type: 'string' },
             error: { type: 'string' }
           }
@@ -466,14 +468,14 @@ export function createPlugin(config = {}, deps = {}) {
       execute: async (args, exec) => {
         const agent = exec?.agent ?? null;
         const sessionId = sessionIdOf(agent) ?? '';
-        return buildPersonaPrompt({
+        return personaPromptToolValue(buildPersonaPrompt({
           store,
           resolver,
           targetId: typeof args?.target === 'string' ? args.target : '',
           sessionId,
           language: settings.promptLanguage,
           limit: settings.promptLimit
-        });
+        }));
       }
     };
   }
@@ -762,10 +764,17 @@ export function createPlugin(config = {}, deps = {}) {
             return;
           }
           const register = () => {
-             const unregister = [
-               toolsService.register(memoryToolDefinition()),
-               toolsService.register(personaPromptToolDefinition())
-             ];
+             // Each tool registers on its own: one rejected definition must not
+             // take the other tool down with it.
+             const unregister = [];
+             for (const define of [memoryToolDefinition, personaPromptToolDefinition]) {
+               const definition = define();
+               try {
+                 unregister.push(toolsService.register(definition));
+               } catch (error) {
+                 log?.warn?.(`[dsh-assistants] cannot register ${definition.name}: ${error.message}`);
+               }
+             }
              return () => {
                for (const dispose of unregister) dispose?.();
              };
@@ -782,7 +791,7 @@ export function createPlugin(config = {}, deps = {}) {
               disposals.push(unregister);
             }
           } catch (error) {
-            log?.warn?.(`[dsh-assistants] cannot register ${TOOL_NAME}: ${error.message}`);
+            log?.warn?.(`[dsh-assistants] cannot register model tools: ${error.message}`);
           }
         });
       } else {
@@ -841,6 +850,19 @@ export function createPlugin(config = {}, deps = {}) {
   };
 
   return plugin;
+}
+
+/**
+ * Project a persona prompt result onto the declared tool output schema. The host
+ * validates tool values against it, and the schema forbids extra properties.
+ */
+export function personaPromptToolValue(result) {
+  const value = { ok: result?.ok === true };
+  if (typeof result?.assistantId === 'string') value.assistantId = result.assistantId;
+  if (typeof result?.userId === 'string' && result.userId !== '') value.userId = result.userId;
+  if (typeof result?.text === 'string') value.text = result.text;
+  if (typeof result?.error === 'string') value.error = result.error;
+  return value;
 }
 
 /** Cordis entry point. */
