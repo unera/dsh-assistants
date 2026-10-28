@@ -51,8 +51,8 @@ test('assistant, user, directory, launch rules, and pair memory are separate ord
     '# с кем ты общаешься',
     '# Список ассистентов и пользователей',
     '# Как запустить дочернего ассистента (сабагент)',
-    '# о том, с кем ты общаешься, у тебя накоплена следующая инфа',
-    '# дополнительные сведения о тебе в контексте этого пользователя',
+    '# Дополнительная информация о твоём собеседнике',
+    '# Дополнительные правила',
     '# как вести память'
   ];
   const positions = titles.map((title) => text.indexOf(title));
@@ -79,6 +79,13 @@ test('launch rules are localized and name subagent_fork with its assistant param
     assert.match(text, /subagent_fork[\s\S]*assistant/, `${language} names the tool and parameter`);
     assert.doesNotMatch(text, /persona_prompt|\{\{|\}\}/, `${language}: no old gate, no template syntax`);
   }
+});
+
+test('pair-memory headings are present whenever both personas exist', () => {
+  const { text } = renderPrompt({ assistant: kesha, user: unera, includeMemoryRules: false });
+  assert.match(text, new RegExp(SECTION_TITLES.aboutUser));
+  assert.match(text, new RegExp(SECTION_TITLES.forUser));
+  assert.doesNotMatch(text, /накоплена следующая инфа|дополнительные сведения о тебе в контексте этого пользователя/);
 });
 
 test('empty sections disappear instead of leaving bare headings', () => {
@@ -290,6 +297,7 @@ test('a summary replaces the raw list in its section', () => {
 
 test('without a summary the raw list is still printed', () => {
   const rendered = renderPrompt({
+    assistant: { name: 'Кеша' },
     user: { name: 'UNera' },
     forUser: [{ text: 'без воды' }],
     forSummary: { text: '   ', count: 0 }
