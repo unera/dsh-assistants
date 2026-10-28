@@ -6,6 +6,7 @@ import {
   MEMORY_LIMIT,
   PERSONA_LIMIT,
   SECTION_TITLES,
+  continuationTitle,
   pairMemoryTitles,
   renderPrompt
 } from '../lib/prompt.mjs';
@@ -98,6 +99,14 @@ test('pair-memory headings are localized with the prompt', () => {
     assert.match(text, /about marker/);
     assert.match(text, /rule marker/);
   }
+});
+
+test('the prompt ends with a localized continuation heading', () => {
+  for (const language of ['ru', 'en', 'zh']) {
+    const { text } = renderPrompt({ assistant: kesha, user: unera, language });
+    assert.ok(text.trimEnd().endsWith(continuationTitle(language)), `${language} continuation is last`);
+  }
+  assert.equal(renderPrompt({ includeMemoryRules: false }).text, '');
 });
 
 test('pair-memory headings are present whenever both personas exist', () => {
