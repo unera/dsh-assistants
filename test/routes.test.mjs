@@ -288,40 +288,21 @@ test('saving a memory list from the page keeps its order on disk', async () => {
   ]);
 });
 
-test('the summary route recomputes through the model and stores it with its count', async () => {
+test('the summary route is disabled and never calls the model', async () => {
+  let calls = 0;
   const { home, store, log } = storeWith(stateWith());
   const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
   const resolver = createResolver({ store, identity, log });
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'любит краткость');
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'живёт в Германии');
-  const summariser = {
-    summarise: async ({ forUser = [], aboutUser = [] }) => ({
-      ok: true,
-      text: `сводка по ${aboutUser.length + forUser.length} записям`
-    })
-  };
-  const routes = createRoutes({ store, resolver, memory, log, summariser });
-
-  const answer = await call(routes.handler, 'POST', '/__as/summary', {
-    assistant: 'a-kesha',
-    user: 'u-unera',
-    kind: 'au'
+  const routes = createRoutes({
+    store, resolver, memory, log,
+    summariser: { summarise: async () => { calls += 1; return { ok: true, text: 'unused' }; } }
   });
-  assert.equal(answer.status, 200);
-  assert.equal(answer.json.summary.text, 'сводка по 2 записям');
-  assert.equal(answer.json.summary.count, 2, 'the count is what marks a summary stale later');
-  assert.equal(store.summaryOf('rau:a-kesha:u-unera').text, 'сводка по 2 записям');
-});
-
-test('without a model the summary route says so instead of inventing one', async () => {
-  const { routes } = harness();
   const answer = await call(routes.handler, 'POST', '/__as/summary', {
-    assistant: 'a-kesha',
-    user: 'u-unera',
-    kind: 'au'
+    assistant: 'a-kesha', user: 'u-unera', kind: 'au'
   });
-  assert.equal(answer.status, 503);
-  assert.equal(answer.json.error, 'llm-unavailable');
+  assert.equal(answer.status, 410);
+  assert.equal(answer.json.error, 'summary-disabled');
+  assert.equal(calls, 0);
 });
 
 test('a hand-written summary is saved through the ordinary save, and the state shows it', async () => {
@@ -335,13 +316,13 @@ test('a hand-written summary is saved through the ordinary save, and the state s
   assert.equal(state.json.summaries['rau:a-kesha:u-unera'].text, 'написано человеком');
 });
 
-test('the preview prefers the summary over the raw rows', async () => {
+test('the preview keeps raw rows when an old summary exists', async () => {
   const { routes, store } = harness();
   store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'сырой факт');
   store.setSummary('rau:a-kesha:u-unera', 'сжатая сводка', 1);
   const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
-  assert.match(answer.json.text, /сжатая сводка/);
-  assert.doesNotMatch(answer.json.text, /сырой факт/);
+  assert.match(answer.json.text, /сырой факт/);
+  assert.doesNotMatch(answer.json.text, /сжатая сводка/);
 });
 
 test('diag reports what the plugin can see, and whether summaries can run', async () => {
@@ -370,21 +351,6 @@ test('diag reports what the plugin can see, and whether summaries can run', asyn
   assert.equal(services.candidates.find((row) => row.name === 'llm').kind, 'absent');
   assert.equal(services.candidates.find((row) => row.name === 'sessions').kind, 'object');
   assert.deepEqual(services.contextKeys, ['get', 'inject', 'logger']);
-});
-
-test('a failing summary names what it saw: service, method, route', async () => {
-  const { routes } = harness(); // no summariser at all
-  const answer = await call(routes.handler, 'POST', '/__as/summary', {
-    assistant: 'a-kesha',
-    user: 'u-unera',
-    kind: 'au'
-  });
-  assert.equal(answer.status, 503);
-  assert.equal(answer.json.error, 'llm-unavailable');
-  assert.equal(answer.json.detail.created, false, 'the route can tell "no summariser" from "no model"');
-
-  const diag = await call(routes.handler, 'GET', '/__as/diag');
-  assert.equal(diag.json.summariser.created, false);
 });
 
 test('the preview returns the whole system prompt when the host can assemble it', async () => {
@@ -422,39 +388,6 @@ test('when the host prompt cannot be assembled the preview says why', async () =
   assert.equal(answer.json.full.available, false);
   assert.equal(answer.json.full.error, 'system-prompt-unavailable');
   assert.match(answer.json.text, /Твоё имя — Кеша/, 'our own section is still there');
-});
-
-test('both kind spellings are accepted, and the previous summary is used', async () => {
-  const { home, store, log } = storeWith(stateWith());
-  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
-  const resolver = createResolver({ store, identity, log });
-  const seen = [];
-  store.addMemory(forUserKey('a-kesha', 'u-unera'), 'без воды');
-  store.setSummary('rua:u-unera:a-kesha', 'старая сводка', 1);
-  const routes = createRoutes({
-    store,
-    resolver,
-    memory,
-    log,
-    summariser: {
-      available: () => true,
-      summarise: async (options) => {
-        seen.push(options);
-        return { ok: true, text: 'новая сводка' };
-      }
-    }
-  });
-
-  for (const kind of ['forUser', 'ua', 'aboutUser', 'au']) {
-    const answer = await call(routes.handler, 'POST', '/__as/summary', {
-      assistant: 'a-kesha',
-      user: 'u-unera',
-      kind
-    });
-    assert.equal(answer.status, 200, `${kind} must be accepted`);
-  }
-  assert.deepEqual(seen.map((options) => options.full), [false, false, false, false]);
-  assert.equal(seen[0].previous.text, 'старая сводка', 'the incremental input carries the old summary');
 });
 
 test('session-info says whether the conversation has started', async () => {

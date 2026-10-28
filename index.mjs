@@ -512,10 +512,6 @@ export function createPlugin(config = {}, deps = {}) {
         const added = store.addMemory(key, args?.text);
         if (added.ok !== true) return { ok: false, error: added.error ?? 'not saved' };
         resolver.invalidate(sessionId);
-        // The summary is derived, never authoritative: the rows stay exactly as they
-        // are, the summary is marked stale and rebuilt in the background, once per
-        // burst rather than once per row.
-        scheduleSummary(kind, resolved.assistant.id, resolved.user.id);
         return { ok: true, key, id: added.id };
       }
     };

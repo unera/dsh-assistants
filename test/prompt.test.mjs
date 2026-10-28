@@ -310,18 +310,17 @@ test('the renderer no longer has a subagent note', () => {
   assert.doesNotMatch(withOption.text, /субагент/);
 });
 
-test('a summary replaces the raw list in its section', () => {
+test('raw rows stay in the prompt when a stored summary exists', () => {
   const rows = [{ text: 'факт 1' }, { text: 'факт 2' }];
-  const raw = renderPrompt({ assistant: { name: 'Кеша', prompt: '' }, user: unera, aboutUser: rows });
-  assert.match(raw.text, /- факт 1/);
-  const summarised = renderPrompt({
+  const rendered = renderPrompt({
     assistant: { name: 'Кеша', prompt: '' },
     user: unera,
     aboutUser: rows,
     aboutSummary: { text: 'Кеша знает, что фактов два.', count: 2 }
   });
-  assert.match(summarised.text, /Кеша знает, что фактов два\./);
-  assert.doesNotMatch(summarised.text, /- факт 1/, 'the raw rows are gone');
+  assert.match(rendered.text, /- факт 1/);
+  assert.match(rendered.text, /- факт 2/);
+  assert.doesNotMatch(rendered.text, /Кеша знает, что фактов два\./);
 });
 
 test('without a summary the raw list is still printed', () => {

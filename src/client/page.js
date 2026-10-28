@@ -36,7 +36,7 @@ import {
   validateRuleDraft,
   visibleConditions
 } from './format.js';
-import { getBots, getPreview, refreshSummary as refreshSummaryRequest, save } from './api.js';
+import { getBots, getPreview, save } from './api.js';
 import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
@@ -376,18 +376,10 @@ function MemoryPanel({
   onAssistantChange = () => {},
   isUserScreen = false,
   memory,
-  summaries = {},
-  onChange,
-  onSummaryChange,
-  onRefreshSummary
+  onChange
 }) {
   const [editing, setEditing] = useState(null);
-  const [busy, setBusy] = useState(null);
-  const [note, setNote] = useState(null);
   const [activeKind, setActiveKind] = useState('forUser');
-  // The textarea is uncontrolled on purpose: a controlled one over a draft that lives
-  // in the page would re-render every keystroke of a 1200-character field.
-  const summaryDraft = useRef('');
 
   const user = isUserScreen ? (users.find((entry) => entry.id === userId) ?? null) : null;
   const selectedAssistant = isUserScreen ? (assistants.find((entry) => entry.id === assistantId) ?? null) : assistant;
@@ -405,107 +397,12 @@ function MemoryPanel({
     onChange(next);
   };
 
-  const summaryOf = (kind) => {
-    if (selectedUser === null) return null;
-    const summaryKey = kind === 'au' ? `rau:${selectedAssistant?.id ?? ''}:${selectedUser.id}` : `rua:${selectedUser.id}:${selectedAssistant?.id ?? ''}`;
-    return { key: summaryKey, entry: summaries?.[summaryKey] ?? null };
-  };
-
-  const refresh = async (kind) => {
-    if (selectedUser === null) return;
-    setBusy(kind);
-    setNote(null);
-    try {
-      const answer = await onRefreshSummary({ kind, assistantId: selectedAssistant?.id ?? '', userId: selectedUser.id });
-      if (answer?.ok === false) setNote(answer.error ?? 'llm-unavailable');
-    } catch (failure) {
-      setNote(failure?.message ?? String(failure));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const column = (kind, title, key, titleHint = null) => {
     const rows = rowsOf(key);
-    const summary = summaryOf(kind);
-    const summaryEditing = editing !== null && editing.kind === `${kind}-summary`;
     return h(
       'section',
       { className: 'da-memcol' },
       h('h3', { className: 'da-memcol__title', title: titleHint ?? undefined }, title),
-      // The summary sits above the rule, with its own refresh glyph.
-      h(
-        'div',
-        { className: 'da-summary' },
-        summaryEditing
-          ? h(
-              'div',
-              { className: 'da-memrow__edit' },
-              h('textarea', {
-                className: 'da-area',
-                rows: 5,
-                defaultValue: summary?.entry?.text ?? '',
-                onChange: (event) => {
-                  summaryDraft.current = event.target.value;
-                }
-              }),
-              h(
-                'div',
-                { className: 'da-memrow__actions' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'da-button da-button--icon da-button--square',
-                    title: t('common.save'),
-                    'aria-label': t('common.save'),
-                    onClick: () => {
-                      onSummaryChange(summary.key, summaryDraft.current, rows.length);
-                      setEditing(null);
-                    }
-                  },
-                  '✓'
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'da-button da-button--icon da-button--square',
-                    title: t('common.cancel'),
-                    'aria-label': t('common.cancel'),
-                    onClick: () => setEditing(null)
-                  },
-                  '✕'
-                )
-              )
-            )
-          : h('span', { className: 'da-summary__text' }, summary?.entry?.text ?? t('memory.noSummary')),
-        h(
-          'div',
-          { className: 'da-summary__tools' },
-          h('button', {
-            type: 'button',
-            className: 'da-button da-button--icon da-button--square',
-            title: t('memory.refresh'),
-            'aria-label': t('memory.refresh'),
-            disabled: busy !== null || selectedUser === null || selectedAssistant === null,
-            onClick: () => refresh(kind)
-          }, '🗘'),
-          h('button', {
-            type: 'button',
-            className: 'da-button da-button--icon da-button--square',
-            title: t('memory.edit'),
-            'aria-label': t('memory.edit'),
-            disabled: selectedUser === null,
-            onClick: () => {
-              summaryDraft.current = summary?.entry?.text ?? '';
-              setEditing({ kind: `${kind}-summary`, index: 0 });
-            }
-          }, '✎')
-        )
-      ),
-      note !== null && note !== '' ? h('p', { className: 'da-hint' }, note) : null,
-      h('hr', { className: 'da-summary__rule' }),
       rows.length === 0
         ? h(
             'div',
@@ -690,10 +587,7 @@ export function PersonaScreen(props) {
     assistants = [],
     users = [],
     memory = {},
-    summaries = {},
-    onMemoryChange = () => {},
-    onSummaryChange = () => {},
-    onRefreshSummary = async () => ({ ok: false, error: 'llm-unavailable' })
+    onMemoryChange = () => {}
   } = props;
   const [selected, setSelected] = useState(0);
   // Assistants have a second inner tab: the prompt the pair would actually get.
@@ -887,10 +781,7 @@ export function PersonaScreen(props) {
                 onAssistantChange: setPreviewAssistant,
                 isUserScreen,
                 memory,
-                summaries,
-                onChange: onMemoryChange,
-                onSummaryChange,
-                onRefreshSummary
+                onChange: onMemoryChange
               })
             : innerPanel(inner, isUserScreen) === 'preview'
             ? h(PromptPreview, {
@@ -1252,21 +1143,6 @@ export function AssistantsPage(props) {
     clearStatus();
     setMemory(next);
   };
-  const changeSummaries = (next) => {
-    clearStatus();
-    setSummaries(next);
-  };
-  const summariesView = summaries ?? data.summaries ?? {};
-  const refreshSummary = async ({ kind, assistantId, userId }) => {
-    try {
-      const answer = await refreshSummaryRequest({ assistant: assistantId, user: userId, kind });
-      if (answer?.ok === false) return answer;
-      await reload();
-      return answer;
-    } catch (failure) {
-      return { ok: false, error: failure?.message ?? String(failure) };
-    }
-  };
   const memoryView = memory ?? data.memory;
 
   // The transport and bot lists are derived from whatever `/__as/state` last said, so
@@ -1339,15 +1215,7 @@ export function AssistantsPage(props) {
           assistants: assistantsView,
           users: usersView,
           memory: memoryView,
-          summaries: summariesView,
           onMemoryChange: changeMemory,
-          onSummaryChange: (key, text, count) => {
-            const next = { ...summariesView };
-            if (text.trim() === '') delete next[key];
-            else next[key] = { text, at: Date.now(), count };
-            changeSummaries(next);
-          },
-          onRefreshSummary: refreshSummary,
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,
