@@ -6,6 +6,7 @@ import {
   MEMORY_LIMIT,
   PERSONA_LIMIT,
   SECTION_TITLES,
+  pairMemoryTitles,
   renderPrompt
 } from '../lib/prompt.mjs';
 import { aboutUserKey, forUserKey, kindOfTarget, memoriesFor, pairKeys } from '../lib/memory.mjs';
@@ -78,6 +79,24 @@ test('launch rules are localized and name subagent_fork with its assistant param
     assert.ok(text.includes(`${title}\n\n`), `${language} launch title`);
     assert.match(text, /subagent_fork[\s\S]*assistant/, `${language} names the tool and parameter`);
     assert.doesNotMatch(text, /persona_prompt|\{\{|\}\}/, `${language}: no old gate, no template syntax`);
+  }
+});
+
+test('pair-memory headings are localized with the prompt', () => {
+  for (const language of ['ru', 'en', 'zh']) {
+    const titles = pairMemoryTitles(language);
+    const { text } = renderPrompt({
+      assistant: kesha,
+      user: unera,
+      aboutUser: [{ text: 'about marker' }],
+      forUser: [{ text: 'rule marker' }],
+      includeMemoryRules: false,
+      language
+    });
+    assert.ok(text.includes(titles.aboutUser), `${language} about-user title`);
+    assert.ok(text.includes(titles.forUser), `${language} for-this-user title`);
+    assert.match(text, /about marker/);
+    assert.match(text, /rule marker/);
   }
 });
 
