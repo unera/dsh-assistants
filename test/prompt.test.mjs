@@ -7,6 +7,7 @@ import {
   PERSONA_LIMIT,
   SECTION_TITLES,
   continuationTitle,
+  memoryRulesTitle,
   pairMemoryTitles,
   renderPrompt
 } from '../lib/prompt.mjs';
@@ -343,14 +344,16 @@ test('an empty bucket renders no memory section at all', () => {
 });
 
 
-test('the prompt carries a short guidance block about writing memory', () => {
-  const rendered = renderPrompt({ assistant: { name: 'Кеша' } });
-  assert.match(rendered.text, /# как вести память/);
-  assert.match(rendered.text, /about-user/);
-  assert.match(rendered.text, /for-this-user/);
-  const memoryRules = rendered.text.slice(rendered.text.indexOf('# как вести память'));
-  const lines = memoryRules.split('\n').filter((line) => line.startsWith('- '));
-  assert.equal(lines.length, 0, 'the memory guidance is prose, not a bullet pile');
+test('memory guidance is localized and names both pair-memory targets', () => {
+  for (const language of ['ru', 'en', 'zh']) {
+    const rendered = renderPrompt({ assistant: { name: 'Кеша' }, language });
+    assert.match(rendered.text, new RegExp(memoryRulesTitle(language)));
+    assert.match(rendered.text, /about-user/);
+    assert.match(rendered.text, /for-this-user/);
+  }
+  const russian = renderPrompt({ assistant: { name: 'Кеша' } }).text;
+  assert.match(russian, /Записи делай максимально коротко\. Одна запись — одна мысль\./);
+  assert.match(russian, /Только то, что пригодится позже\./);
   const off = renderPrompt({ assistant: { name: 'Кеша' }, includeMemoryRules: false });
   assert.doesNotMatch(off.text, /как вести память/);
 });
