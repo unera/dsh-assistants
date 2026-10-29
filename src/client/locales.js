@@ -69,7 +69,7 @@ export const en = {
   'transport.anyHint': "A rule without a transport restriction",
   'transport.web': "Web",
   'transport.cron': "Cron",
-  'transport.unknown': "Unknown",
+  'transport.unknown': "Невозможно определить",
   'transport.discord': "Discord",
   'transport.slack': "Slack",
   'transport.matrix': "Matrix",
