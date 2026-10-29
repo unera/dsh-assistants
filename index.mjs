@@ -195,6 +195,12 @@ export function createPlugin(config = {}, deps = {}) {
     forget(sessionId) {
       identity?.forget?.(sessionId);
     },
+    supersede(sessionId) {
+      return identity?.supersede?.(sessionId) ?? false;
+    },
+    ownerOf(conversationKey) {
+      return identity?.ownerOf?.(conversationKey) ?? null;
+    },
     stop() {
       identity?.stop?.();
     }
@@ -735,6 +741,17 @@ export function createPlugin(config = {}, deps = {}) {
             identityProxy.remember(payload.sessionId, payload);
           } catch (error) {
             log?.warn?.(`[dsh-assistants] dsh-im/session-pre-bind handling failed: ${error.message}`);
+          }
+        });
+        // The conversation moved to another session, or its binding was cleared.
+        // The row is kept — a scheduled task owning that session still delivers
+        // where it always did — but it stops claiming the conversation.
+        ctx.on('dsh-im/session-unbind', (payload) => {
+          if (payload === null || typeof payload !== 'object' || typeof payload.sessionId !== 'string') return;
+          try {
+            identityProxy.supersede(payload.sessionId);
+          } catch (error) {
+            log?.warn?.(`[dsh-assistants] dsh-im/session-unbind handling failed: ${error.message}`);
           }
         });
         ctx.on('session/disposed', (session) => {

@@ -736,3 +736,76 @@ test('the bundle has no default export and no default artefact', async () => {
   const module = await import('../index.mjs');
   assert.equal('default' in module, false);
 });
+
+test('a session-unbind detaches the row and hands the conversation over', () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith({
+    rules: {
+      assistants: [{ bot_id: 'bot-1', assign: 'a-ada' }],
+      users: [{ bot_id: 'bot-1', assign: 'u-marish' }]
+    }
+  }), { log });
+  const plugin = createPlugin({ home }, { store, log });
+  const handlers = new Map();
+  const dispose = plugin.mount({
+    get: () => null,
+    inject(names, callback) {
+      callback({ get: () => null, effect: (factory) => factory() });
+    },
+    on(event, handler) {
+      handlers.set(event, handler);
+    }
+  });
+
+  const announce = (sessionId) => handlers.get('dsh-im/session-pre-bind')({
+    sessionId,
+    channel: 'telegram',
+    botId: 'bot-1',
+    conversationKey: 'group:-1003909414176:65',
+    chatId: '-1003909414176',
+    threadId: '65',
+    senderId: '161161619'
+  });
+
+  announce('session-old');
+  announce('session-new');
+  // The messenger switched the chat: the old binding is detached first.
+  handlers.get('dsh-im/session-unbind')({
+    sessionId: 'session-old',
+    channel: 'telegram',
+    botId: 'bot-1',
+    conversationKey: 'group:-1003909414176:65',
+    chatId: '-1003909414176',
+    threadId: '65'
+  });
+
+  assert.equal(plugin.identity.ownerOf('group:-1003909414176:65'), 'session-new');
+  assert.equal(
+    plugin.resolver.forSession('session-old').transport,
+    'im:telegram',
+    'the detached session still knows which chat it was created in'
+  );
+
+  handlers.get('dsh-im/session-unbind')({ sessionId: 'session-new' });
+  assert.equal(plugin.identity.ownerOf('group:-1003909414176:65'), null);
+  dispose();
+});
+
+test('a malformed session-unbind payload is ignored', () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith({ rules: {} }), { log });
+  const plugin = createPlugin({ home }, { store, log });
+  const handlers = new Map();
+  const dispose = plugin.mount({
+    get: () => null,
+    inject(names, callback) {
+      callback({ get: () => null, effect: (factory) => factory() });
+    },
+    on(event, handler) {
+      handlers.set(event, handler);
+    }
+  });
+  assert.doesNotThrow(() => handlers.get('dsh-im/session-unbind')(null));
+  assert.doesNotThrow(() => handlers.get('dsh-im/session-unbind')({ sessionId: 42 }));
+  dispose();
+});

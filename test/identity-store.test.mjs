@@ -3,6 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { createIdentityStore, createSessionFileCheck } from '../lib/identity-store.mjs';
 import { memoryLog } from './helpers.mjs';
@@ -76,4 +77,70 @@ test('a session directory on disk is found under any workspace', () => {
   const exists = createSessionFileCheck({ home });
   assert.equal(exists('session-here'), true);
   assert.equal(exists('session-gone'), false);
+});
+
+test('a detached session keeps its identity but stops owning the conversation', () => {
+  let clock = 1_000_000;
+  const store = createIdentityStore({ file: tempDb(), log: memoryLog(), now: () => clock });
+  store.remember('session-a', GROUP);
+  assert.equal(store.owner(GROUP.conversationKey), 'session-a');
+
+  clock += 1_000;
+  assert.equal(store.supersede('session-a'), true);
+  assert.deepEqual(store.get('session-a'), GROUP, 'the row still answers what chat this session is');
+  assert.equal(store.status('session-a').supersededAt, clock);
+  assert.equal(store.owner(GROUP.conversationKey), null, 'nobody owns it after the detach');
+
+  clock += 1_000;
+  assert.equal(store.remember('session-a', GROUP), true, 'a later announcement revives the row');
+  assert.equal(store.status('session-a').supersededAt, null);
+  assert.equal(store.owner(GROUP.conversationKey), 'session-a');
+  store.close();
+});
+
+test('detaching twice reports the second one as a no-op', () => {
+  const store = createIdentityStore({ file: tempDb(), log: memoryLog() });
+  store.remember('session-a', GROUP);
+  assert.equal(store.supersede('session-a'), true);
+  assert.equal(store.supersede('session-a'), false);
+  assert.equal(store.supersede('session-unknown'), false);
+  store.close();
+});
+
+test('the newest live session owns a conversation after a switch', () => {
+  let clock = 1_000_000;
+  const store = createIdentityStore({ file: tempDb(), log: memoryLog(), now: () => clock });
+  store.remember('session-a', GROUP);
+  clock += 1_000;
+  store.remember('session-b', GROUP);
+  // The messenger announces the new binding and reports the old one as detached.
+  store.supersede('session-a');
+
+  assert.equal(store.owner(GROUP.conversationKey), 'session-b');
+  assert.equal(store.owner('group:-1003909414176:99'), null, 'an unknown conversation has no owner');
+  assert.equal(store.owner(''), null);
+  store.close();
+});
+
+test('a database written before the detach column is migrated in place', () => {
+  const file = tempDb();
+  const legacy = new DatabaseSync(file);
+  legacy.exec(`
+    CREATE TABLE session_identity (
+      session_id TEXT PRIMARY KEY,
+      seen_at    INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      identity   TEXT NOT NULL
+    );
+  `);
+  legacy.prepare('INSERT INTO session_identity (session_id, seen_at, updated_at, identity) VALUES (?, ?, ?, ?)')
+    .run('session-old', 1, 1, JSON.stringify(GROUP));
+  legacy.close();
+
+  const store = createIdentityStore({ file, log: memoryLog() });
+  assert.deepEqual(store.get('session-old'), GROUP, 'the existing row survives the migration');
+  assert.equal(store.status('session-old').supersededAt, null);
+  assert.equal(store.owner(GROUP.conversationKey), 'session-old');
+  assert.equal(store.supersede('session-old'), true);
+  store.close();
 });

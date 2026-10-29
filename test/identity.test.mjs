@@ -125,3 +125,37 @@ test('a malformed announcement is refused', () => {
   assert.equal(identity.resolveSync('session-x').transport, 'unknown');
   identity.stop();
 });
+
+test('a detach drops the cache but keeps the answer for that session', () => {
+  withStore((store) => {
+    const home = tempHome();
+    const resolver = createIdentityResolver({ home, log: memoryLog(), identityStore: store });
+    resolver.remember('session-im', ANNOUNCEMENT);
+    assert.equal(resolver.resolveSync('session-im').chatId, ANNOUNCEMENT.conversationKey);
+
+    assert.equal(resolver.supersede('session-im'), true);
+    const after = resolver.resolveSync('session-im');
+    assert.equal(after.transport, 'im:telegram', 'the session still knows its chat');
+    assert.equal(after.chatId, ANNOUNCEMENT.conversationKey);
+    assert.equal(resolver.ownerOf(ANNOUNCEMENT.conversationKey), null);
+  });
+});
+
+test('the newest live session owns the conversation', () => {
+  withStore((store) => {
+    const home = tempHome();
+    const resolver = createIdentityResolver({ home, log: memoryLog(), identityStore: store });
+    resolver.remember('session-old', ANNOUNCEMENT);
+    resolver.remember('session-new', ANNOUNCEMENT);
+    resolver.supersede('session-old');
+    assert.equal(resolver.ownerOf(ANNOUNCEMENT.conversationKey), 'session-new');
+  });
+});
+
+test('superseding a session that was never announced is a no-op', () => {
+  withStore((store) => {
+    const resolver = createIdentityResolver({ home: tempHome(), log: memoryLog(), identityStore: store });
+    assert.equal(resolver.supersede('session-unknown'), false);
+    assert.equal(resolver.ownerOf(''), null);
+  });
+});
