@@ -11,7 +11,13 @@ import { aboutUserKey, forUserKey } from '../lib/memory.mjs';
 
 function harness({ imTable = {}, state = stateWith() } = {}) {
   const { home, store, log } = storeWith(state);
-  const identity = createIdentityResolver({ home, log, dshIm: fakeIm(imTable) });
+  const identityStore = {
+    data: new Map(),
+    remember(key, record) { this.data.set(key, record); },
+    get(key) { return this.data.get(key) ?? null; }
+  };
+  const identity = createIdentityResolver({ home, log, identityStore });
+  for (const [sessionId, entry] of Object.entries(imTable)) identity.remember(sessionId, entry);
   const resolver = createResolver({ store, identity, log });
   const clientReports = { last: null };
   const routes = createRoutes({ store, resolver, memory, log, clientReports });

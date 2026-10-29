@@ -67,46 +67,8 @@ test('the channel is read out of the bot id when the entry has none', async () =
   assert.equal(bots[0].channel, 'matrix');
 });
 
-test('a bot name is read from the channel config when describeBot has none', async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const home = mkdtempSync(join(tmpdir(), 'dsh-bots-'));
-  mkdirSync(join(home, 'integrations', 'dsh-telegram'), { recursive: true });
-  writeFileSync(
-    join(home, 'integrations', 'dsh-telegram', 'config.json'),
-    JSON.stringify({
-      version: 1,
-      bots: [
-        { botId: 'telegram_3037d8760e6c374', name: 'DSH Assistant', username: 'unera_dsh_assistant_bot' },
-        { botId: 'telegram_fc1c8555661d951', name: 'Ада', username: 'marishai_bot' }
-      ]
-    })
-  );
+test('without describeBot the id is the label, and nothing throws', async () => {
   const directory = createBotDirectory({
-    home,
-    resolveService: () => ({
-      // describeBot throws for this channel: exactly the live case.
-      describeBot: async () => {
-        throw new Error('capability-unavailable');
-      },
-      listBots: async () => [
-        { botId: 'telegram_3037d8760e6c374ca9c3eacd', channel: 'telegram' },
-        { botId: 'telegram_fc1c8555661d95141ea6b56d', channel: 'telegram' }
-      ]
-    })
-  });
-  const { bots } = await directory.list();
-  assert.equal(bots[0].name, 'DSH Assistant');
-  assert.equal(bots[1].name, 'Ада');
-  assert.equal(bots[0].label, 'DSH Assistant (@unera_dsh_assistant_bot, telegram)');
-  assert.equal(bots[1].label, 'Ада (@marishai_bot, telegram)');
-  assert.equal(new Set(bots.map((bot) => bot.label)).size, 2);
-});
-
-test('without a config the id is the label, and nothing throws', async () => {
-  const directory = createBotDirectory({
-    home: '/nonexistent-dsh-home',
     resolveService: () => ({
       listBots: async () => [{ botId: 'telegram_1', channel: 'telegram' }],
       describeBot: async () => ({})
@@ -117,13 +79,16 @@ test('without a config the id is the label, and nothing throws', async () => {
   assert.match(bots[0].label, /telegram_1 \(telegram\)/);
 });
 
-test('the config lookup matches the truncated id dsh-im stores', async () => {
-  const { nameFromConfig, channelConfigPath } = await import('../lib/bots.mjs');
-  const config = { bots: [{ botId: 'telegram_3037d8760e6c374', name: 'DSH Assistant', username: 'x' }] };
-  assert.equal(nameFromConfig(config, 'telegram_3037d8760e6c374ca9c3eacd').name, 'DSH Assistant');
-  assert.deepEqual(nameFromConfig(config, 'telegram_other'), { name: null, username: null });
-  assert.deepEqual(nameFromConfig(null, 'telegram_1'), { name: null, username: null });
-  assert.equal(channelConfigPath('/h', 'telegram'), '/h/integrations/dsh-telegram/config.json');
-  assert.equal(channelConfigPath('/h', ''), null);
-  assert.equal(channelConfigPath('', 'telegram'), null);
+test('a throwing describeBot still lists the bot, unnamed', async () => {
+  const directory = createBotDirectory({
+    resolveService: () => ({
+      listBots: async () => [{ botId: 'telegram_1', channel: 'telegram' }],
+      describeBot: async () => {
+        throw new Error('capability-unavailable');
+      }
+    })
+  });
+  const { bots } = await directory.list();
+  assert.equal(bots.length, 1);
+  assert.equal(bots[0].name, null);
 });

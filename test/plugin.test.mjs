@@ -8,7 +8,15 @@ import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
 
 function harness({ imTable = {}, state = stateWith(), autoInject = true, effectMode = 'immediate', declaredInjections = null } = {}) {
   const { home, store, log } = storeWith(state);
-  const identity = createIdentityResolver({ home, log, dshIm: fakeIm(imTable) });
+  // Identity arrives as `dsh-im/session-pre-bind` events, not from a service, so
+  // the fake IM table is replayed into the resolver exactly as the messenger would.
+  const identityStore = {
+    data: new Map(),
+    remember(key, record) { this.data.set(key, record); },
+    get(key) { return this.data.get(key) ?? null; }
+  };
+  const identity = createIdentityResolver({ home, log, identityStore });
+  for (const [sessionId, entry] of Object.entries(imTable)) identity.remember(sessionId, entry);
   const permissionCalls = [];
   const permission = {
     available: () => true,
@@ -352,7 +360,7 @@ test('a resolved webServer without register() is a warning, not a crash', () => 
   dispose();
 });
 
-test('im identity and the access mode are read from services that appear at mount time', () => {
+test('im identity and the access mode come from the session-pre-bind event', () => {
   const log = memoryLog();
   const { home, store } = storeWith(
     stateWith({
@@ -366,63 +374,41 @@ test('im identity and the access mode are read from services that appear at moun
   const applied = [];
   const session = { id: 'session-im', permission: 'danger-full-access' };
   const plugin = createPlugin({ home }, { store, log });
-  const services = {
-    get(serviceName) {
-      if (serviceName === 'dshIm') {
-        return {
-          describeConversation: (sessionId) =>
-            sessionId === 'session-im'
-              ? { channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1', senderId: '777' }
-              : null
-        };
-      }
-      if (serviceName === 'permissionPresets') {
-        return {
-          names: ['danger-full-access', 'workspace-write'],
-          current: (target) => target.permission,
-          set: (target, preset) => {
-            target.permission = preset;
-            applied.push(preset);
-          }
-        };
-      }
-      if (serviceName === 'sessions') return { get: (id) => (id === 'session-im' ? session : null) };
-      return null;
+  const handlers = new Map();
+  const getService = (serviceName) => {
+    if (serviceName === 'permissionPresets') {
+      return {
+        names: ['danger-full-access', 'workspace-write'],
+        current: (target) => target.permission,
+        set: (target, preset) => {
+          target.permission = preset;
+          applied.push(preset);
+        }
+      };
     }
+    if (serviceName === 'sessions') {
+      return { get: (id) => (id === 'session-im' ? session : null) };
+    }
+    return null;
   };
   const dispose = plugin.mount({
-    get(serviceName) {
-      if (serviceName === 'dshIm') {
-        return {
-          describeConversation: (sessionId) =>
-            sessionId === 'session-im'
-              ? { channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1', senderId: '777' }
-              : null
-        };
-      }
-      if (serviceName === 'permissionPresets') {
-        return {
-          names: ['danger-full-access', 'workspace-write'],
-          current: (target) => target.permission,
-          set: (target, preset) => {
-            target.permission = preset;
-            applied.push(preset);
-          }
-        };
-      }
-      if (serviceName === 'sessions') {
-        return { get: (id) => (id === 'session-im' ? session : null) };
-      }
-      return null;
-    },
-    // Services from other plugins arrive through `inject`, exactly as on the host.
+    get: getService,
     inject(names, callback) {
-      callback({
-        get: (serviceName) => services.get(serviceName),
-        effect: (factory) => factory()
-      });
+      callback({ get: getService, effect: (factory) => factory() });
     },
-    on: () => {}
+    on(event, handler) {
+      handlers.set(event, handler);
+    }
+  });
+
+  // The messenger announces the binding before the Session exists.
+  handlers.get('dsh-im/session-pre-bind')({
+    sessionId: 'session-im',
+    channel: 'telegram',
+    botId: 'bot-1',
+    conversationKey: 'group:-1',
+    chatId: '-1',
+    senderId: '777'
   });
 
   const resolved = plugin.resolver.forSession('session-im');
@@ -436,7 +422,7 @@ test('im identity and the access mode are read from services that appear at moun
   dispose();
 });
 
-test('async IM identity refreshes the cached resolver and permission', async () => {
+test('a session-pre-bind event refreshes the cached resolver and permission', async () => {
   const log = memoryLog();
   const { home, store } = storeWith(stateWith({
     rules: {
@@ -445,33 +431,42 @@ test('async IM identity refreshes the cached resolver and permission', async () 
     }
   }), { log });
   const applied = [];
-  let resolveIdentity;
   const session = { id: 'session-async', permission: 'danger-full-access' };
   const plugin = createPlugin({ home }, { store, log });
+  const handlers = new Map();
   const dispose = plugin.mount({
     get: () => null,
     inject(names, callback) {
-      if (names.includes('dshIm')) callback({
-        get: () => ({ describeConversation: () => new Promise((resolve) => { resolveIdentity = resolve; }) }),
+      callback({
+        get: (serviceName) =>
+          serviceName === 'permissionPresets'
+            ? { names: ['danger-full-access', 'workspace-write'], current: (target) => target.permission,
+              set: (target, preset) => { target.permission = preset; applied.push(preset); } }
+            : serviceName === 'sessions'
+              ? { get: (id) => id === session.id ? session : null }
+              : null,
         effect: () => {}
       });
-      if (names.includes('permissionPresets')) callback({
-        get: () => ({ names: ['danger-full-access', 'workspace-write'], current: (target) => target.permission,
-          set: (target, preset) => { target.permission = preset; applied.push(preset); } }),
-        effect: () => {}
-      });
-      if (names.includes('sessions')) callback({ get: (name) => name === 'sessions' ? { get: (id) => id === session.id ? session : null } : null, effect: () => {} });
     },
     on(event, handler) {
-      if (event === 'agent/created') handler({ agent: { session: { id: session.id } } });
+      if (event === 'agent/created') handlers.set('agent/created', handler);
+      if (event === 'dsh-im/session-pre-bind') handlers.set('dsh-im/session-pre-bind', handler);
     }
   });
+  handlers.get('agent/created')({ agent: { session: { id: session.id } } });
   assert.equal(plugin.resolver.forSession(session.id).transport, 'unknown');
-  resolveIdentity({ channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1', senderId: '777' });
-  await new Promise((resolve) => setImmediate(resolve));
+
+  handlers.get('dsh-im/session-pre-bind')({
+    sessionId: session.id,
+    channel: 'telegram',
+    botId: 'bot-1',
+    conversationKey: 'group:-1',
+    chatId: '-1',
+    senderId: '777'
+  });
   assert.equal(plugin.resolver.forSession(session.id).assistant.id, 'a-ada');
   assert.equal(plugin.resolver.forSession(session.id).user.id, 'u-marish');
-  assert.equal(applied.at(-1), 'workspace-write', 'async identity reapplies permission');
+  assert.equal(applied.at(-1), 'workspace-write', 'the event reapplies permission');
   dispose();
 });
 

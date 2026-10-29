@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createStore } from './lib/store.mjs';
+import { createIdentityStore, createSessionFileCheck } from './lib/identity-store.mjs';
 import { createIdentityResolver } from './lib/identity.mjs';
 import { createResolver } from './lib/resolve.mjs';
 import { createPermissionApplier } from './lib/permission.mjs';
@@ -162,6 +163,20 @@ export function createPlugin(config = {}, deps = {}) {
     defaultsFile: fileURLToPath(PACKAGE_DEFAULTS),
     log
   });
+  // Durable memory of announced session identities. Created here, not in `mount`,
+  // so the resolver below can read it from the very first prompt.
+  const identityStore = deps.identityStore
+    ?? createIdentityStore({
+      file: path.join(settings.home, 'storages', 'dsh-assistants-identity.sqlite'),
+      log
+    });
+  // Only at startup: drop rows whose Session is gone from disk. A row younger than
+  // the grace window is kept, because the Session it describes may not exist yet.
+  try {
+    identityStore.prune(createSessionFileCheck({ home: settings.home }));
+  } catch {
+    // best effort; a stale row is harmless
+  }
   // Services are looked up lazily, on every use: at plugin apply time the host has
   // usually not mounted them yet, and a value captured then would be null forever.
   // `identityRef` / `permissionRef` are filled in by `mount`, which is the first
@@ -174,8 +189,8 @@ export function createPlugin(config = {}, deps = {}) {
     resolveSync(sessionId) {
       return identity === null ? { ...webOnly } : identity.resolveSync(sessionId);
     },
-    prefetch(sessionId) {
-      identity?.prefetch?.(sessionId);
+    remember(sessionId, payload) {
+      return identity?.remember?.(sessionId, payload) ?? false;
     },
     forget(sessionId) {
       identity?.forget?.(sessionId);
@@ -618,7 +633,7 @@ export function createPlugin(config = {}, deps = {}) {
         identity = createIdentityResolver({
           home: settings.home,
           log,
-          resolveService: () => captured.dshIm,
+          identityStore,
           onResolved: (sessionId) => {
             resolver.invalidate(sessionId);
             if (activeSessions.has(sessionId)) applyPermission(sessionId);
@@ -698,11 +713,21 @@ export function createPlugin(config = {}, deps = {}) {
           if (sessionId === null) return;
           try {
             activeSessions.add(sessionId);
-            identityProxy.prefetch(sessionId);
             resolver.invalidate(sessionId);
             applyPermission(sessionId);
           } catch (error) {
             log?.warn?.(`[dsh-assistants] agent/created handling failed: ${error.message}`);
+          }
+        });
+        // The messenger announces a conversation binding before the Session exists:
+        // push it into the durable store, no lookup needed. Synchronous, so by the
+        // time the prompt is assembled the identity is already known.
+        ctx.on('dsh-im/session-pre-bind', (payload) => {
+          if (payload === null || typeof payload !== 'object' || typeof payload.sessionId !== 'string') return;
+          try {
+            identityProxy.remember(payload.sessionId, payload);
+          } catch (error) {
+            log?.warn?.(`[dsh-assistants] dsh-im/session-pre-bind handling failed: ${error.message}`);
           }
         });
         ctx.on('session/disposed', (session) => {
