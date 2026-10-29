@@ -195,8 +195,8 @@ export function createPlugin(config = {}, deps = {}) {
     forget(sessionId) {
       identity?.forget?.(sessionId);
     },
-    supersede(sessionId) {
-      return identity?.supersede?.(sessionId) ?? false;
+    supersede(sessionId, conversationKey) {
+      return identity?.supersede?.(sessionId, conversationKey) ?? false;
     },
     ownerOf(conversationKey) {
       return identity?.ownerOf?.(conversationKey) ?? null;
@@ -744,12 +744,13 @@ export function createPlugin(config = {}, deps = {}) {
           }
         });
         // The conversation moved to another session, or its binding was cleared.
-        // The row is kept — a scheduled task owning that session still delivers
-        // where it always did — but it stops claiming the conversation.
+        // The binding is kept — a scheduled task owning that session still delivers
+        // where it always did — but this pair stops claiming the conversation, and
+        // the same session in another conversation is left alone.
         ctx.on('dsh-im/session-unbind', (payload) => {
           if (payload === null || typeof payload !== 'object' || typeof payload.sessionId !== 'string') return;
           try {
-            identityProxy.supersede(payload.sessionId);
+            identityProxy.supersede(payload.sessionId, payload.conversationKey);
           } catch (error) {
             log?.warn?.(`[dsh-assistants] dsh-im/session-unbind handling failed: ${error.message}`);
           }

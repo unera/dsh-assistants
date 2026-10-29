@@ -809,3 +809,60 @@ test('a malformed session-unbind payload is ignored', () => {
   assert.doesNotThrow(() => handlers.get('dsh-im/session-unbind')({ sessionId: 42 }));
   dispose();
 });
+
+test('an unbind detaches only the conversation it names', () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(stateWith({
+    rules: {
+      assistants: [{ bot_id: 'bot-1', assign: 'a-ada' }],
+      users: [{ bot_id: 'bot-1', assign: 'u-marish' }]
+    }
+  }), { log });
+  const plugin = createPlugin({ home }, { store, log });
+  const handlers = new Map();
+  const dispose = plugin.mount({
+    get: () => null,
+    inject(names, callback) {
+      callback({ get: () => null, effect: (factory) => factory() });
+    },
+    on(event, handler) {
+      handlers.set(event, handler);
+    }
+  });
+
+  const key = (thread) => `group:-1004337494578:${thread}`;
+  const announce = (sessionId, thread) => handlers.get('dsh-im/session-pre-bind')({
+    sessionId,
+    channel: 'telegram',
+    botId: 'bot-1',
+    conversationKey: key(thread),
+    chatId: '-1004337494578',
+    threadId: String(thread),
+    senderId: '161161619'
+  });
+
+  // One session serves two topics at once — the channel allows that.
+  announce('session-shared', 120);
+  announce('session-shared', 4919);
+  assert.equal(plugin.identity.ownerOf(key(120)), 'session-shared');
+  assert.equal(plugin.identity.ownerOf(key(4919)), 'session-shared');
+
+  // The other topic is reassigned; only 4919 is detached.
+  handlers.get('dsh-im/session-unbind')({
+    sessionId: 'session-shared',
+    channel: 'telegram',
+    botId: 'bot-1',
+    conversationKey: key(4919),
+    chatId: '-1004337494578',
+    threadId: '4919'
+  });
+
+  assert.equal(plugin.identity.ownerOf(key(4919)), null, 'the reassigned topic lost its owner');
+  assert.equal(plugin.identity.ownerOf(key(120)), 'session-shared', 'the other topic keeps it');
+  assert.equal(
+    plugin.resolver.forSession('session-shared').transport,
+    'im:telegram',
+    'the session still knows a chat it is bound to'
+  );
+  dispose();
+});

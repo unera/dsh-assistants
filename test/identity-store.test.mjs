@@ -144,3 +144,84 @@ test('a database written before the detach column is migrated in place', () => {
   assert.equal(store.supersede('session-old'), true);
   store.close();
 });
+
+test('a session attached to two conversations keeps the other one on a detach', () => {
+  const OTHER = { ...GROUP, conversationKey: 'group:-1004337494578:120', threadId: '120' };
+  const store = createIdentityStore({ file: tempDb(), log: memoryLog() });
+  store.remember('session-shared', GROUP);
+  store.remember('session-shared', OTHER);
+
+  assert.equal(store.owner(GROUP.conversationKey), 'session-shared');
+  assert.equal(store.owner(OTHER.conversationKey), 'session-shared');
+
+  // Detaching one pair must not touch the other.
+  assert.equal(store.supersede('session-shared', GROUP.conversationKey), true);
+  assert.equal(store.owner(GROUP.conversationKey), null);
+  assert.equal(store.owner(OTHER.conversationKey), 'session-shared');
+  assert.deepEqual(store.get('session-shared'), OTHER, 'the live binding answers for the session');
+  store.close();
+});
+
+test('detaching one pair is not the same as detaching the whole session', () => {
+  const OTHER = { ...GROUP, conversationKey: 'group:-1004337494578:120', threadId: '120' };
+  const store = createIdentityStore({ file: tempDb(), log: memoryLog() });
+  store.remember('session-shared', GROUP);
+  store.remember('session-shared', OTHER);
+
+  assert.equal(store.supersede('session-shared', GROUP.conversationKey), true);
+  assert.equal(store.supersede('session-shared', GROUP.conversationKey), false, 'already detached');
+  assert.equal(store.owner(OTHER.conversationKey), 'session-shared');
+  store.close();
+});
+
+test('a detach without a conversation key clears every binding of the session', () => {
+  const OTHER = { ...GROUP, conversationKey: 'group:-1004337494578:120', threadId: '120' };
+  const store = createIdentityStore({ file: tempDb(), log: memoryLog() });
+  store.remember('session-shared', GROUP);
+  store.remember('session-shared', OTHER);
+
+  assert.equal(store.supersede('session-shared'), true);
+  assert.equal(store.owner(GROUP.conversationKey), null);
+  assert.equal(store.owner(OTHER.conversationKey), null);
+  store.close();
+});
+
+test('re-announcing one pair revives only that pair', () => {
+  const OTHER = { ...GROUP, conversationKey: 'group:-1004337494578:120', threadId: '120' };
+  const store = createIdentityStore({ file: tempDb(), log: memoryLog() });
+  store.remember('session-shared', GROUP);
+  store.remember('session-shared', OTHER);
+  store.supersede('session-shared', GROUP.conversationKey);
+
+  store.remember('session-shared', GROUP);
+  assert.equal(store.owner(GROUP.conversationKey), 'session-shared');
+  assert.equal(store.owner(OTHER.conversationKey), 'session-shared');
+  store.close();
+});
+
+test('a single-row database from 0.1.6 is migrated into bindings', () => {
+  const file = tempDb();
+  const legacy = new DatabaseSync(file);
+  legacy.exec(`
+    CREATE TABLE session_identity (
+      session_id    TEXT PRIMARY KEY,
+      seen_at       INTEGER NOT NULL,
+      updated_at    INTEGER NOT NULL,
+      identity      TEXT NOT NULL,
+      superseded_at INTEGER
+    );
+  `);
+  legacy.prepare('INSERT INTO session_identity (session_id, seen_at, updated_at, identity, superseded_at) VALUES (?, ?, ?, ?, ?)')
+    .run('session-old', 1, 1, JSON.stringify(GROUP), null);
+  legacy.prepare('INSERT INTO session_identity (session_id, seen_at, updated_at, identity, superseded_at) VALUES (?, ?, ?, ?, ?)')
+    .run('session-gone', 1, 1, JSON.stringify({ ...GROUP, conversationKey: 'group:-1:2' }), 5);
+  legacy.close();
+
+  const store = createIdentityStore({ file, log: memoryLog() });
+  assert.deepEqual(store.get('session-old'), GROUP, 'the row survives the rebuild');
+  assert.equal(store.owner(GROUP.conversationKey), 'session-old');
+  assert.equal(store.status('session-gone').supersededAt, 5, 'an existing detach is kept');
+  assert.equal(store.status('session-old').conversationKey, GROUP.conversationKey);
+  assert.deepEqual(store.sessions().sort(), ['session-gone', 'session-old']);
+  store.close();
+});
