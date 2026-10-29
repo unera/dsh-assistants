@@ -432,9 +432,13 @@ function resolveHarness() {
       rules: {
         assistants: [
           { transport: 'web', assign: 'a-kesha' },
+          { transport: 'unknown', assign: 'a-kesha' },
           { transport: 'im:telegram', bot_id: 'telegram_fc1c', assign: 'a-ada' }
         ],
-        users: [{ transport: 'web', assign: 'u-unera' }]
+        users: [
+          { transport: 'web', assign: 'u-unera' },
+          { transport: 'unknown', assign: 'u-unera' }
+        ]
       },
       defaults: { assistant: null, user: null }
     })
@@ -502,11 +506,14 @@ test('session-info answers on a real session and names the binding source', asyn
   assert.equal(answer.json.source, 'rules');
 });
 
-test('an unbound session takes its pair from the rules, never from the first entry', async () => {
+test('an unbound session takes its context from the resolver, never from the first entry', async () => {
   const { routes } = resolveHarness();
+  // No IM answer for this session, so the resolver reports `unknown`: the picker must
+  // show that, not pretend the session is a web one.
   const answer = await call(routes.handler, 'GET', '/__as/resolve?session=s-new');
   assert.equal(answer.json.bound, false);
-  assert.equal(answer.json.assistant, 'a-kesha', 'the web rule wins, not the first assistant');
+  assert.equal(answer.json.transport, 'unknown');
+  assert.equal(answer.json.assistant, 'a-kesha', 'the unknown rule wins, not the first assistant');
   assert.equal(answer.json.user, 'u-unera');
 });
 
