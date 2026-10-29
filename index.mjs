@@ -473,6 +473,13 @@ export function createPlugin(config = {}, deps = {}) {
   /** Apply the virtual user's default access mode to a session, once it is known. */
   function applyPermission(sessionId) {
     const resolved = resolver.forSession(sessionId);
+    if (resolved.user === null || resolved.user === undefined) {
+      // No user resolved: the identity is not known yet (or no rule matched). The
+      // default for that is read-only, but applying it here would clobber an access
+      // the host or the person set by hand — including a session that is only
+      // transiently unbound. Leave it untouched until a user actually resolves.
+      return { result: 'skipped', reason: 'identity-unknown' };
+    }
     const preset = permissionProxy.defaultForUser(resolved.user);
     const outcome = permissionProxy.apply(sessionId, preset);
     if (outcome.result === 'applied' || outcome.result === 'error' || outcome.result === 'manual-override') {

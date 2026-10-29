@@ -269,6 +269,36 @@ test('the access mode comes from the chosen user and is applied at session creat
   dispose();
 });
 
+test('a session whose user is not resolved keeps its current access, not read-only', () => {
+  const { home, store } = storeWith(
+    stateWith({ defaults: { assistant: 'a-kesha', user: null }, rules: { assistants: [{ assign: 'a-kesha' }], users: [] } }),
+    { log: memoryLog() }
+  );
+  const applied = [];
+  const plugin = createPlugin({ home }, { store, log: memoryLog() });
+  const dispose = plugin.mount({
+    get(serviceName) {
+      if (serviceName === 'permissionPresets') {
+        return {
+          names: ['danger-full-access', 'workspace-write', 'read-only'],
+          current: (target) => target.permission,
+          set: (target, preset) => { target.permission = preset; applied.push(preset); }
+        };
+      }
+      if (serviceName === 'sessions') return { get: () => ({ id: 'session-x', permission: 'danger-full-access' }) };
+      return null;
+    },
+    inject(names, callback) {
+      callback({ get: () => null, effect: (factory) => factory() });
+    },
+    on: () => {}
+  });
+  const outcome = plugin.applyPermission('session-x');
+  assert.equal(outcome.result, 'skipped');
+  assert.deepEqual(applied, [], 'no permission is written while the user is unknown');
+  dispose();
+});
+
 test('mounting tears everything down', () => {
   const { sections, tools, routes, store, disposeAll } = harness();
   disposeAll();
