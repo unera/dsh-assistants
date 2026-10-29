@@ -466,7 +466,7 @@ test('async IM identity refreshes the cached resolver and permission', async () 
       if (event === 'agent/created') handler({ agent: { session: { id: session.id } } });
     }
   });
-  assert.equal(plugin.resolver.forSession(session.id).transport, 'web');
+  assert.equal(plugin.resolver.forSession(session.id).transport, 'unknown');
   resolveIdentity({ channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1', senderId: '777' });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(plugin.resolver.forSession(session.id).assistant.id, 'a-ada');

@@ -24,10 +24,12 @@ function registeredDefinitions(register = () => () => {}) {
     },
     on() {},
     effect() {},
-    get() {},
-    logger: { warn: (message) => warnings.push(message), info() {} }
+    get() {}
   };
-  const dispose = createPlugin({ home: mkdtempSync(join(tmpdir(), 'dsh-assistants-test-')) }).mount(ctx);
+  // `log` goes through `deps`, which is the documented hook: the default sink is the
+  // host console, so a test that wants to inspect the lines has to inject one.
+  const log = { warn: (message) => warnings.push(message), info() {}, debug() {}, error() {} };
+  const dispose = createPlugin({ home: mkdtempSync(join(tmpdir(), 'dsh-assistants-test-')) }, { log }).mount(ctx);
   return { definitions, warnings, dispose };
 }
 

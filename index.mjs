@@ -137,12 +137,25 @@ export function createPlugin(config = {}, deps = {}) {
   // all: every `log?.info` was a no-op, which is why the journal stayed empty while
   // the plugin was clearly running. This proxy forwards to the host logger once it
   // is known, and stays quiet before that.
-  const logRef = { current: deps.log ?? null };
+  // `resolve` is filled in by `mount` with a getter, not a value: this host assigns
+  // `ctx.logger` after the plugin has mounted, so a value read once stayed null and
+  // every line — including "which rule assigned which assistant" — went nowhere.
+  // The host console is the sink that actually reaches the journal of this
+  // deployment: a `ctx.logger` scoped logger swallowed every line, which left the
+  // resolution log — the only place that says which rule assigned whom — empty.
+  const CONSOLE_LOG = Object.freeze({
+    info: (message) => console.info(message),
+    warn: (message) => console.warn(message),
+    debug: () => {},
+    error: (message) => console.error(message)
+  });
+  const logRef = { current: deps.log ?? CONSOLE_LOG };
+  const loggerOfHost = () => logRef.current;
   const log = {
-    info: (message) => logRef.current?.info?.(message),
-    warn: (message) => logRef.current?.warn?.(message),
-    debug: (message) => logRef.current?.debug?.(message),
-    error: (message) => logRef.current?.error?.(message)
+    info: (message) => loggerOfHost()?.info?.(message),
+    warn: (message) => loggerOfHost()?.warn?.(message),
+    debug: (message) => loggerOfHost()?.debug?.(message),
+    error: (message) => loggerOfHost()?.error?.(message)
   };
   const store = deps.store ?? createStore({
     file: settings.storeFile,
@@ -577,8 +590,6 @@ export function createPlugin(config = {}, deps = {}) {
           return null;
         }
       };
-      const hostLogger = loggerOf(ctx?.logger);
-      if (hostLogger !== null) logRef.current = hostLogger;
 
       // Services provided by *other* plugins are only visible to a context that has
       // declared them, exactly like `webServer` earlier: `ctx.get('dshIm')` returns

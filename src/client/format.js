@@ -149,7 +149,7 @@ export const CHANNELS = Object.freeze([
 ]);
 
 /** The non-IM transports the host can name on its own. */
-export const HOST_TRANSPORTS = Object.freeze(['web', 'cron']);
+export const HOST_TRANSPORTS = Object.freeze(['web', 'cron', 'unknown']);
 
 /** Channels that actually have a configured bot, in table order. */
 export function configuredChannels(bots) {
