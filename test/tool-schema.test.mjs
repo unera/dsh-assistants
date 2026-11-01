@@ -59,7 +59,9 @@ async function hostTools() {
 
 test('tool schemas use single type strings (DSH rejects type arrays)', () => {
   const { definitions, dispose } = registeredDefinitions();
-  assert.deepEqual(definitions.map((d) => d.name), ['pair_memory_save']);
+  assert.deepEqual(definitions.map((d) => d.name), [
+    'pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move'
+  ]);
   for (const definition of definitions) {
     assert.deepEqual(typeArrays(definition.parameters), [], `${definition.name} parameters`);
     assert.deepEqual(typeArrays(definition.output.schema), [], `${definition.name} output`);
@@ -88,10 +90,17 @@ test('the installed DSH host accepts every tool definition', async (t) => {
   dispose?.();
 });
 
-test('the memory tool does not collide with dsh-mneme tool names', () => {
-  const mneme = ['memory_save', 'memory_search', 'memory_list', 'memory_get', 'memory_update',
-    'memory_delete', 'memory_forget', 'memory_archive', 'memory_register_document', 'memory_runtime'];
+test('the plugin takes over the mneme memory tools but keeps save distinct', () => {
+  // The plugin replaces dsh-mneme (spec §1), so it takes over four of its names;
+  // the save tool keeps its own name so it never collides with mneme's memory_save.
+  const stillMneme = ['memory_save', 'memory_get', 'memory_delete', 'memory_archive', 'memory_register_document', 'memory_runtime'];
   const { definitions, dispose } = registeredDefinitions();
-  for (const definition of definitions) assert.equal(mneme.includes(definition.name), false, definition.name);
+  const names = definitions.map((definition) => definition.name);
+  assert.equal(names.includes('pair_memory_save'), true);
+  assert.equal(names.includes('memory_search'), true);
+  assert.equal(names.includes('memory_update'), true);
+  assert.equal(names.includes('memory_forget'), true);
+  assert.equal(names.includes('memory_list'), true);
+  for (const name of stillMneme) assert.equal(names.includes(name), false, name);
   dispose?.();
 });

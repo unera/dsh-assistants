@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { createPlugin, SECTION_NAME } from '../index.mjs';
 import { createIdentityResolver } from '../lib/identity.mjs';
-import { aboutUserKey } from '../lib/memory.mjs';
 import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
 
 function harness({ imTable = {}, state = stateWith(), autoInject = true, effectMode = 'immediate', declaredInjections = null } = {}) {
@@ -213,9 +212,9 @@ test('a store change is visible on the next assembly without a restart', () => {
 });
 
 test('choosing a user for a session changes the pair the memory is read from', () => {
-  const { sections, store, dispose } = harness();
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'знание про UNera');
-  store.addMemory(aboutUserKey('a-kesha', 'u-marish'), 'знание про Мариш');
+  const { sections, plugin, store, dispose } = harness();
+  plugin.memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'знание про UNera' });
+  plugin.memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-marish', text: 'знание про Мариш' });
   const text = () => sections[0].text({ agent: agentOf('session-2') });
   assert.match(text(), /знание про UNera/);
   store.setSession('session-2', { user: 'u-marish' });
@@ -225,21 +224,22 @@ test('choosing a user for a session changes the pair the memory is read from', (
   dispose();
 });
 
-test('pair_memory_save writes the pair bucket and refuses subagents', async () => {
-  const { tools, store, dispose } = harness();
+test('pair_memory_save writes the SQLite bucket and refuses subagents', async () => {
+  const { tools, plugin, dispose } = harness();
   const tool = tools.find((entry) => entry.name === 'pair_memory_save');
   assert.ok(tool, 'the tool is registered');
 
   const main = await tool.execute({ text: 'любит короткие ответы' }, { agent: agentOf('session-main') });
   assert.equal(main.ok, true);
-  assert.equal(main.key, 'au:a-kesha:u-unera');
-  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 1);
+  assert.equal(main.bucket, 'au');
+  assert.equal(plugin.memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 1);
 
   const forUser = await tool.execute(
     { text: 'без списков', target: 'for-this-user' },
     { agent: agentOf('session-main') }
   );
-  assert.equal(forUser.key, 'ua:u-unera:a-kesha');
+  assert.equal(forUser.bucket, 'ua');
+  assert.equal(plugin.memoryStore.list({ userId: 'u-unera', assistantId: 'a-kesha', bucket: 'ua' }).length, 1);
 
   const child = await tool.execute(
     { text: 'мнение субагента' },
@@ -330,8 +330,8 @@ test('routes and the tool are registered when the services appear later', () => 
   assert.equal(routes[0].path, '/__as', 'the prefix is the plugin route prefix');
 
   assert.equal(fire('tools'), true);
-  assert.equal(tools.length, 1);
-  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save']);
+  assert.equal(tools.length, 6);
+  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move']);
   disposeAll();
 });
 
@@ -340,7 +340,7 @@ test('model tools are available before a deferred tools effect runs', () => {
   handlers.get('agent/created')({ agent: agentOf('session-new') });
 
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);
@@ -357,7 +357,7 @@ test('a host lifecycle exposes model tools declared by the plugin before first t
   assert.deepEqual(module.inject, ['systemPrompt', 'tools']);
   assert.equal(pendingInjections().includes('tools'), true);
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);
@@ -601,7 +601,7 @@ test('a memory write keeps raw rows and never schedules summary work', async () 
 
   assert.equal(scheduled, 0);
   assert.equal(called, 0);
-  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 2);
+  assert.equal(plugin.memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 2);
 });
 
 test('our section renders the same with and without another persona plugin', () => {

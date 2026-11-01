@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   DEFAULT_LIMIT,
@@ -12,7 +15,9 @@ import {
   renderPrompt
 } from '../lib/prompt.mjs';
 import { aboutUserKey, forUserKey, kindOfTarget, memoriesFor, pairKeys } from '../lib/memory.mjs';
-import { storeWith, stateWith } from './helpers.mjs';
+import { createMemoryStore } from '../lib/memory-store.mjs';
+
+const tempDb = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-assistants-mem-')), 'memory.sqlite');
 
 const kesha = { id: 'a-kesha', name: 'Кеша', prompt: 'Ты Кеша. Любишь точность.' };
 const unera = { id: 'u-unera', name: 'UNera', prompt: 'Имя: UNera.', facts: 'Программист.' };
@@ -218,39 +223,43 @@ test('the tool target maps to a bucket, and an unknown target does not', () => {
   assert.equal(kindOfTarget('something-else'), null);
 });
 
-test('memoriesFor reads both buckets of the pair from the store', () => {
-  const { store } = storeWith(stateWith());
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'про меня');
-  store.addMemory(forUserKey('a-kesha', 'u-unera'), 'как отвечать');
+test('memoriesFor reads both buckets of the pair from the SQLite store', () => {
+  const memoryStore = createMemoryStore({ file: tempDb() });
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'про меня' });
+  memoryStore.save({ bucket: 'ua', assistantId: 'a-kesha', userId: 'u-unera', text: 'как отвечать' });
   const memories = memoriesFor({
-    store,
+    memoryStore,
     resolved: { assistant: { id: 'a-kesha' }, user: { id: 'u-unera' } }
   });
   assert.deepEqual(memories.aboutUser.map((row) => row.text), ['про меня']);
   assert.deepEqual(memories.forUser.map((row) => row.text), ['как отвечать']);
-  store.stop();
+  memoryStore.close();
 });
 
-test('a subagent with its own assistant reads the parent pair too, but not twice', () => {
-  const { store } = storeWith(stateWith());
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'родительское знание');
-  store.addMemory(aboutUserKey('a-ada', 'u-unera'), 'своё знание');
+test('au is shared by user; a subagent adds the parent ua rules without duplicating facts', () => {
+  const memoryStore = createMemoryStore({ file: tempDb() });
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'знание Кеши' });
+  memoryStore.save({ bucket: 'au', assistantId: 'a-ada', userId: 'u-unera', text: 'знание Ады' });
+  memoryStore.save({ bucket: 'ua', assistantId: 'a-kesha', userId: 'u-unera', text: 'правило Кеши' });
+  memoryStore.save({ bucket: 'ua', assistantId: 'a-ada', userId: 'u-unera', text: 'правило Ады' });
 
   const asSubagent = memoriesFor({
-    store,
+    memoryStore,
     resolved: { assistant: { id: 'a-ada' }, user: { id: 'u-unera' } },
     parent: { assistant: { id: 'a-kesha' }, user: { id: 'u-unera' } }
   });
-  assert.deepEqual(asSubagent.parentAboutUser.map((row) => row.text), ['родительское знание']);
-  assert.deepEqual(asSubagent.aboutUser.map((row) => row.text), ['своё знание']);
+  assert.deepEqual(asSubagent.aboutUser.map((row) => row.text).sort(), ['знание Ады', 'знание Кеши']);
+  assert.deepEqual(asSubagent.parentAboutUser, [], 'facts are shared, not repeated');
+  assert.deepEqual(asSubagent.forUser.map((row) => row.text), ['правило Ады']);
+  assert.deepEqual(asSubagent.parentForUser.map((row) => row.text), ['правило Кеши']);
 
   const samePair = memoriesFor({
-    store,
+    memoryStore,
     resolved: { assistant: { id: 'a-kesha' }, user: { id: 'u-unera' } },
     parent: { assistant: { id: 'a-kesha' }, user: { id: 'u-unera' } }
   });
-  assert.deepEqual(samePair.parentAboutUser, [], 'the same pair is not repeated');
-  store.stop();
+  assert.deepEqual(samePair.parentForUser, [], 'the same pair is not repeated');
+  memoryStore.close();
 });
 
 test('the name is a field of its own, printed once before the text', () => {

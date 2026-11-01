@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createStore } from './lib/store.mjs';
+import { createMemoryStore, NO_USER, NO_ASSISTANT } from './lib/memory-store.mjs';
 import { createIdentityStore, createSessionFileCheck } from './lib/identity-store.mjs';
 import { createIdentityResolver } from './lib/identity.mjs';
 import { createResolver } from './lib/resolve.mjs';
@@ -74,7 +75,12 @@ export function normalizeConfig(raw = {}, env = process.env) {
     promptLanguage: typeof value.promptLanguage === 'string' && value.promptLanguage !== '' ? value.promptLanguage : 'ru',
     storeFile: typeof value.storeFile === 'string' && value.storeFile !== ''
       ? path.resolve(value.storeFile)
-      : path.join(home, 'storages', 'dsh-assistants.json')
+      : path.join(home, 'storages', 'dsh-assistants.json'),
+    // The SQLite memory lives beside the other plugin storages, like the identity
+    // cache; the path is configurable so a host can put it anywhere.
+    memoryFile: typeof value.memoryFile === 'string' && value.memoryFile !== ''
+      ? path.resolve(value.memoryFile)
+      : path.join(home, 'storages', 'dsh-assistants-memory.sqlite')
   };
 }
 
@@ -177,6 +183,18 @@ export function createPlugin(config = {}, deps = {}) {
   } catch {
     // best effort; a stale row is harmless
   }
+  // Pair memory now lives in SQLite; the JSON store keeps its `memory` field only as
+  // the legacy source the one-time migration below reads from. Created before the
+  // prompt path so the very first render already answers from the new store.
+  const memoryStore = deps.memoryStore ?? createMemoryStore({ file: settings.memoryFile, log });
+  try {
+    const migration = memoryStore.migrateFromJson(store.state.memory);
+    if (migration.migrated > 0) {
+      log?.info?.(`[dsh-assistants] migrated ${migration.migrated} JSON memory rows into SQLite`);
+    }
+  } catch (error) {
+    log?.warn?.(`[dsh-assistants] JSON memory migration failed: ${error.message}`);
+  }
   // Services are looked up lazily, on every use: at plugin apply time the host has
   // usually not mounted them yet, and a value captured then would be null forever.
   // `identityRef` / `permissionRef` are filled in by `mount`, which is the first
@@ -238,6 +256,7 @@ export function createPlugin(config = {}, deps = {}) {
     promptFor: ({ assistantId, userId }) => {
       const rendered = assistantsPrompt({
         store,
+        memoryStore,
         assistantId,
         userId,
         language: settings.promptLanguage,
@@ -451,6 +470,7 @@ export function createPlugin(config = {}, deps = {}) {
     const { keys, boundKey, resolved, source } = pairFor(sessionId, agent);
     const rendered = assistantsPrompt({
       store,
+      memoryStore,
       assistantId: resolved.assistant?.id ?? null,
       userId: resolved.user?.id ?? null,
       limit: settings.promptLimit,
@@ -497,7 +517,40 @@ export function createPlugin(config = {}, deps = {}) {
     return outcome;
   }
 
-  /** The model-facing tool: append one line to one of the two pair buckets. */
+  /** The (assistant, user) owner of a tool call; a missing identity is a fact, not NULL. */
+  function ownerOf(agent) {
+    const sessionId = sessionIdOf(agent);
+    if (sessionId === null) return { sessionId: null, assistantId: null, userId: null };
+    const resolved = resolver.forSession(sessionId);
+    return {
+      sessionId,
+      assistantId: resolved.assistant?.id ?? NO_ASSISTANT,
+      userId: resolved.user?.id ?? NO_USER
+    };
+  }
+
+  /** `bucket` argument: omitted/empty means au + ua; anything else must be a real bucket. */
+  const bucketArgOf = (value) => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text === '') return null;
+    if (text === 'au' || text === 'ua') return text;
+    return undefined;
+  };
+
+  const limitArgOf = (value, fallback) => {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? Math.min(200, Math.floor(number)) : fallback;
+  };
+
+  const integerIdOf = (value) => {
+    const number = Number(value);
+    return Number.isInteger(number) && number > 0 ? number : null;
+  };
+
+  const NO_SESSION = { ok: false, error: 'no session on this call' };
+  const SUBAGENT_REFUSAL = { ok: false, error: 'subagents cannot write memory: only the main session does' };
+
+  /** The model-facing tools: pair_memory_save (kept name) plus the SQLite tools. */
   function memoryToolDefinition() {
     return {
       name: TOOL_NAME,
@@ -526,42 +579,257 @@ export function createPlugin(config = {}, deps = {}) {
           additionalProperties: false,
           properties: {
             ok: { type: 'boolean' },
-            key: { type: 'string' },
-            id: { type: 'string' },
+            id: { type: 'integer' },
+            bucket: { type: 'string' },
+            deduped: { type: 'boolean' },
             error: { type: 'string' }
           }
         },
         render: (_args, value) => [
-          { type: 'text', text: value?.ok === true ? `remembered (${value.key})` : `not saved: ${value?.error ?? 'unknown'}` }
+          { type: 'text', text: value?.ok === true ? `remembered (${value.bucket})` : `not saved: ${value?.error ?? 'unknown'}` }
         ]
       },
       async execute(args, exec) {
         const agent = exec?.agent ?? null;
-        if (depthOf(agent) > 0 || parentIdOf(agent) !== null) {
-          return { ok: false, error: 'subagents cannot write memory: only the main session does' };
-        }
-        const sessionId = sessionIdOf(agent);
-        if (sessionId === null) return { ok: false, error: 'no session on this call' };
-        const resolved = resolver.forSession(sessionId);
-        if (resolved.assistant === null || resolved.user === null) {
-          return { ok: false, error: 'this session has no assistant or no user assigned, so there is no pair to remember for' };
-        }
+        if (depthOf(agent) > 0 || parentIdOf(agent) !== null) return SUBAGENT_REFUSAL;
+        const owner = ownerOf(agent);
+        if (owner.sessionId === null) return NO_SESSION;
         const kind = memory.kindOfTarget(args?.target);
         if (kind === null) return { ok: false, error: 'target must be about-user or for-this-user' };
-        const keys = memory.pairKeys(resolved.assistant.id, resolved.user.id);
-        const key = kind === 'ua' ? keys.forUser : keys.about;
-        const added = store.addMemory(key, args?.text);
+        const added = memoryStore.save({
+          bucket: kind,
+          assistantId: owner.assistantId,
+          userId: owner.userId,
+          text: args?.text
+        });
         if (added.ok !== true) return { ok: false, error: added.error ?? 'not saved' };
-        resolver.invalidate(sessionId);
-        return { ok: true, key, id: added.id };
+        resolver.invalidate(owner.sessionId);
+        return { ok: true, id: added.id, bucket: kind, deduped: added.deduped === true };
       }
     };
+  }
+
+  function memorySearchDefinition() {
+    return {
+      name: 'memory_search',
+      description:
+        'Search this user\'s memory. Default: facts (au) plus this assistant\'s rules (ua) for the current user. ' +
+        'Use bucket=au for facts about the person only, bucket=ua for this pair\'s rules only.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          query: { type: 'string', description: 'Search text' },
+          bucket: { type: 'string', enum: ['au', 'ua'], description: 'Limit to one bucket' },
+          limit: { type: 'integer', description: 'Max rows (default 10)' }
+        },
+        required: ['query']
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            rows: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            error: { type: 'string' }
+          }
+        },
+        render: (_args, value) => [
+          { type: 'text', text: value?.ok === true ? `${value.rows?.length ?? 0} match(es)` : `search failed: ${value?.error ?? 'unknown'}` }
+        ]
+      },
+      async execute(args, exec) {
+        const owner = ownerOf(exec?.agent);
+        if (owner.sessionId === null) return NO_SESSION;
+        const bucket = bucketArgOf(args?.bucket);
+        if (bucket === undefined) return { ok: false, error: 'bucket must be au or ua' };
+        const rows = memoryStore.search(String(args?.query ?? ''), {
+          userId: owner.userId,
+          assistantId: owner.assistantId,
+          bucket,
+          limit: limitArgOf(args?.limit, 10)
+        });
+        return { ok: true, rows };
+      }
+    };
+  }
+
+  function memoryUpdateDefinition() {
+    return {
+      name: 'memory_update',
+      description: 'Replace the body of one memory row you own, keeping its id and history.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'integer', description: 'Row id from memory_list or memory_search' },
+          text: { type: 'string', description: 'The new text' }
+        },
+        required: ['id', 'text']
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            id: { type: 'integer' },
+            error: { type: 'string' }
+          }
+        },
+        render: (_args, value) => [
+          { type: 'text', text: value?.ok === true ? 'updated' : `not updated: ${value?.error ?? 'unknown'}` }
+        ]
+      },
+      async execute(args, exec) {
+        const agent = exec?.agent ?? null;
+        if (depthOf(agent) > 0 || parentIdOf(agent) !== null) return SUBAGENT_REFUSAL;
+        const owner = ownerOf(agent);
+        if (owner.sessionId === null) return NO_SESSION;
+        const id = integerIdOf(args?.id);
+        if (id === null) return { ok: false, error: 'id must be a positive integer' };
+        return memoryStore.update(id, String(args?.text ?? ''), { userId: owner.userId });
+      }
+    };
+  }
+
+  function memoryForgetDefinition() {
+    return {
+      name: 'memory_forget',
+      description: 'Archive one memory row you own (reversible: it stops being injected but is not deleted).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'integer', description: 'Row id from memory_list or memory_search' }
+        },
+        required: ['id']
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            id: { type: 'integer' },
+            error: { type: 'string' }
+          }
+        },
+        render: (_args, value) => [
+          { type: 'text', text: value?.ok === true ? 'forgotten' : `not forgotten: ${value?.error ?? 'unknown'}` }
+        ]
+      },
+      async execute(args, exec) {
+        const agent = exec?.agent ?? null;
+        if (depthOf(agent) > 0 || parentIdOf(agent) !== null) return SUBAGENT_REFUSAL;
+        const owner = ownerOf(agent);
+        if (owner.sessionId === null) return NO_SESSION;
+        const id = integerIdOf(args?.id);
+        if (id === null) return { ok: false, error: 'id must be a positive integer' };
+        return memoryStore.forget(id, { userId: owner.userId });
+      }
+    };
+  }
+
+  function memoryListDefinition() {
+    return {
+      name: 'memory_list',
+      description:
+        'List this user\'s memory rows. Default: facts (au) plus this assistant\'s rules (ua). ' +
+        'Use bucket to narrow to one bucket.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          bucket: { type: 'string', enum: ['au', 'ua'], description: 'Limit to one bucket' },
+          limit: { type: 'integer', description: 'Max rows (default 50)' }
+        }
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            rows: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            error: { type: 'string' }
+          }
+        },
+        render: (_args, value) => [
+          { type: 'text', text: value?.ok === true ? `${value.rows?.length ?? 0} row(s)` : `list failed: ${value?.error ?? 'unknown'}` }
+        ]
+      },
+      async execute(args, exec) {
+        const owner = ownerOf(exec?.agent);
+        if (owner.sessionId === null) return NO_SESSION;
+        const bucket = bucketArgOf(args?.bucket);
+        if (bucket === undefined) return { ok: false, error: 'bucket must be au or ua' };
+        const rows = memoryStore.list({
+          userId: owner.userId,
+          assistantId: owner.assistantId,
+          bucket,
+          limit: limitArgOf(args?.limit, 50)
+        });
+        return { ok: true, rows };
+      }
+    };
+  }
+
+  function memoryMoveDefinition() {
+    return {
+      name: 'memory_move',
+      description: 'Move rows out of the unassigned-user bucket (u-nouser) into a real user, merging hash duplicates.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ids: { type: 'array', items: { type: 'integer' }, description: 'Row ids to move' },
+          user_id: { type: 'string', description: 'Target user id' }
+        },
+        required: ['ids', 'user_id']
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            moved: { type: 'integer' },
+            merged: { type: 'integer' },
+            error: { type: 'string' }
+          }
+        },
+        render: (_args, value) => [
+          { type: 'text', text: value?.ok === true ? `moved ${value.moved}, merged ${value.merged}` : `not moved: ${value?.error ?? 'unknown'}` }
+        ]
+      },
+      async execute(args, exec) {
+        const agent = exec?.agent ?? null;
+        if (depthOf(agent) > 0 || parentIdOf(agent) !== null) return SUBAGENT_REFUSAL;
+        if (sessionIdOf(agent) === null) return NO_SESSION;
+        return memoryStore.move(args?.ids, { toUserId: args?.user_id });
+      }
+    };
+  }
+
+  /** Every memory tool, in registration order. */
+  function memoryToolDefinitions() {
+    return [
+      memoryToolDefinition(),
+      memorySearchDefinition(),
+      memoryUpdateDefinition(),
+      memoryForgetDefinition(),
+      memoryListDefinition(),
+      memoryMoveDefinition()
+    ];
   }
 
   const plugin = {
     name,
     settings,
     store,
+    memoryStore,
     get identity() {
       return identityProxy;
     },
@@ -579,6 +847,7 @@ export function createPlugin(config = {}, deps = {}) {
     promptFor,
     applyPermission,
     memoryToolDefinition,
+    memoryToolDefinitions,
 
     /** Wire everything into the host. */
     mount(ctx) {
@@ -792,8 +1061,7 @@ export function createPlugin(config = {}, deps = {}) {
              // Each tool registers on its own: one rejected definition must not
              // take the other tool down with it.
              const unregister = [];
-             for (const define of [memoryToolDefinition]) {
-               const definition = define();
+             for (const definition of memoryToolDefinitions()) {
                try {
                  unregister.push(toolsService.register(definition));
                } catch (error) {
