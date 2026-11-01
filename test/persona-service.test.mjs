@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from '../lib/personaService.mjs';
 import { assistantsPrompt } from '../lib/assistantsPrompt.mjs';
 import { createPlugin } from '../index.mjs';
+import { createMemoryStore } from '../lib/memory-store.mjs';
 import { memoryLog, stateWith, storeWith } from './helpers.mjs';
 
 test('service name is what dsh-subagent looks up', () => {
@@ -35,17 +39,17 @@ test('assistantsPrompt: assistant only, user only, both', () => {
 });
 
 test('assistantsPrompt includes the pair memory', () => {
-  const { store } = storeWith(stateWith({
-    memory: {
-      'au:a-ada:u-unera': [{ text: 'Любит Lua.' }],
-      'ua:u-unera:a-ada': [{ text: 'Отвечать коротко.' }],
-      'au:a-kesha:u-unera': [{ text: 'Чужая пара.' }]
-    }
-  }));
-  const text = assistantsPrompt({ store, assistantId: 'a-ada', userId: 'u-unera' }).text;
+  const { store } = storeWith(stateWith());
+  const memoryStore = createMemoryStore({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-assistants-')), 'memory.sqlite') });
+  memoryStore.save({ bucket: 'au', assistantId: 'a-ada', userId: 'u-unera', text: 'Любит Lua.' });
+  memoryStore.save({ bucket: 'ua', assistantId: 'a-ada', userId: 'u-unera', text: 'Отвечать коротко.' });
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'Чужая пара.' });
+
+  const text = assistantsPrompt({ store, memoryStore, assistantId: 'a-ada', userId: 'u-unera' }).text;
   assert.match(text, /Любит Lua\./);
   assert.match(text, /Отвечать коротко\./);
-  assert.doesNotMatch(text, /Чужая пара\./);
+  assert.match(text, /Чужая пара\./, 'au facts are shared across assistants');
+  memoryStore.close();
 });
 
 test('resolver: user comes from the parent, unknown assistant gives empty', async () => {
