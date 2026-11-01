@@ -41,6 +41,7 @@ import { EMPTY_DRAFT, changedTabs, effective, fullPayload } from './dirty.js';
 import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
 import { applyRolePreset, rolePresets } from './rolePresets.js';
+import { EmbeddingCard } from './embedding.js';
 
 const field = (label, control, extra = '') =>
   h('label', { className: `da-field${extra === '' ? '' : ` ${extra}`}` }, h('span', null, label), control);
@@ -1112,7 +1113,8 @@ export function AssistantsPage(props) {
     { id: 'assistants', label: translate('tabs.assistants') },
     { id: 'users', label: translate('tabs.users') },
     { id: 'rulesAssistants', label: translate('tabs.rulesAssistants') },
-    { id: 'rulesUsers', label: translate('tabs.rulesUsers') }
+    { id: 'rulesUsers', label: translate('tabs.rulesUsers') },
+    { id: 'embedding', label: translate('tabs.embedding') }
   ];
 
   // The moment the person changes anything again the button wakes up, and a stale
@@ -1272,6 +1274,10 @@ export function AssistantsPage(props) {
         ),
         h('div', { className: 'da-footer' }, saveSlot)
       );
+    }
+
+    if (tab === 'embedding') {
+      return h(EmbeddingCard, { t: translate });
     }
 
     return h('p', { className: 'da-hint' }, translate('common.empty'));

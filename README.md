@@ -146,6 +146,29 @@ loss is logged once. State lives in `$DSH_HOME/storages/dsh-assistants.json`, is
 written atomically, watched, and applied without a restart. The package ships
 `defaults.json`; it seeds that file once, on the first boot.
 
+## Memory search (semantic, optional)
+
+`memory_search` is hybrid: exact-token FTS first, then a semantic top-k over locally
+stored vectors, merged deterministically. The embedder is fully local ONNX inference
+through `@huggingface/transformers` (transformers.js) — no HTTP embedding API and no
+API key. The only network use is the one-time download of the ONNX weights, which
+happens lazily on first use, never at plugin boot and never on the memory write path.
+
+- Default model: `Xenova/multilingual-e5-small` (384 dimensions, handles Russian and
+  English). BGE models use CLS pooling, everything else uses mean pooling, and vectors
+  are L2-normalised; the pooling is chosen per model family.
+- Model cache directory: `$DSH_HOME/dsh-assistants/models` (configurable via
+  `embedCacheDir`). New writes are indexed as they arrive; pre-existing rows are
+  backfilled on demand from the admin card or `POST /__as/memory/embedding/reindex`.
+- To disable it entirely, set `embedDisabled: true` (or `DSH_ASSISTANTS_EMBED_DISABLED=1`).
+  Search then stays pure FTS and nothing is ever downloaded. The model id is
+  configurable with `embedModel` (`DSH_ASSISTANTS_EMBED_MODEL`).
+
+When the model or the dependency is unavailable, search degrades to FTS exactly as
+before and memory writes stay fast and offline. The embedding admin surface lives in
+the settings card ("Vector search" tab): it shows whether the model is downloaded,
+the running download/reindex progress, and the vector count.
+
 ## HTTP
 
 ```
@@ -153,7 +176,10 @@ GET  /__as/state                 personas, rules, defaults, overrides, memory
 POST /__as/save                  replace personas / rules / defaults
 POST /__as/session               manual override for one session
 POST /__as/memory                add a row, or delete one by id
-GET  /__as/diag[?session=…]      what this plugin thinks, and why
+GET  /__as/diag[?session=…]      what the plugin thinks, and why
+GET  /__as/memory/embedding      embedding status (model, cache, vectors, last run)
+POST /__as/memory/embedding/download   download the model (returns a run id)
+POST /__as/memory/embedding/reindex    rebuild the vector index (returns a run id)
 ```
 
 ## Not here yet

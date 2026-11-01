@@ -69,3 +69,12 @@ export const getResolve = ({ session = '', transport = 'web' } = {}) => {
   else params.set('transport', transport);
   return request(`/resolve?${params.toString()}`);
 };
+
+/** Read-only embedding state: model, cache dir, indexed/total, last run. */
+export const getEmbeddingStatus = () => request('/memory/embedding');
+
+/** Download the ONNX model into the cache (returns a run id immediately). */
+export const downloadEmbeddingModel = () => request('/memory/embedding/download', { method: 'POST' });
+
+/** Rebuild the vector index for pre-existing rows (returns a run id immediately). */
+export const reindexEmbedding = () => request('/memory/embedding/reindex', { method: 'POST' });

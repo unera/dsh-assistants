@@ -13,6 +13,7 @@ export const en = {
   'tabs.users': "Virtual users",
   'tabs.rulesAssistants': "Assistant assignment",
   'tabs.rulesUsers': "User assignment",
+  'tabs.embedding': "Vector search",
   'tabs.scrollLeft': "Scroll tabs left",
   'tabs.scrollRight': "Scroll tabs right",
   'common.save': "Save",
@@ -125,6 +126,18 @@ export const en = {
   'composer.user': "User",
   'composer.hint': "Who answers in this session",
   'head.youAreTalkingTo': "talking to",
+  'embedding.model': "Model",
+  'embedding.cacheDir': "Cache directory",
+  'embedding.vectors': "vectors",
+  'embedding.notDownloaded': "not downloaded",
+  'embedding.downloading': "downloading",
+  'embedding.indexing': "indexing",
+  'embedding.ready': "ready",
+  'embedding.disabled': "Vector search is disabled",
+  'embedding.disabledHint': "Enable it in the plugin config to get semantic search; keyword search keeps working either way.",
+  'embedding.unknown': "state unknown",
+  'embedding.download': "Download model",
+  'embedding.reindex': "Reindex"
 };
 
 export const ru = {
@@ -133,6 +146,7 @@ export const ru = {
   'tabs.users': "Виртуальные пользователи",
   'tabs.rulesAssistants': "Назначение ассистентов",
   'tabs.rulesUsers': "Назначение пользователей",
+  'tabs.embedding': "Векторный поиск",
   'tabs.scrollLeft': "Прокрутить вкладки влево",
   'tabs.scrollRight': "Прокрутить вкладки вправо",
   'common.save': "Сохранить",
@@ -245,6 +259,18 @@ export const ru = {
   'composer.user': "Пользователь",
   'composer.hint': "Кто отвечает в этой сессии",
   'head.youAreTalkingTo': "говорит с",
+  'embedding.model': "Модель",
+  'embedding.cacheDir': "Каталог кэша",
+  'embedding.vectors': "векторов",
+  'embedding.notDownloaded': "не скачана",
+  'embedding.downloading': "скачивается",
+  'embedding.indexing': "индексируется",
+  'embedding.ready': "готово",
+  'embedding.disabled': "Векторный поиск выключен",
+  'embedding.disabledHint': "Включите его в конфигурации плагина для семантического поиска; ключевой поиск работает и без него.",
+  'embedding.unknown': "состояние неизвестно",
+  'embedding.download': "Скачать модель",
+  'embedding.reindex': "Переиндексировать"
 };
 
 export const zh = {
@@ -253,6 +279,7 @@ export const zh = {
   'tabs.users': "虚拟用户",
   'tabs.rulesAssistants': "助手分配",
   'tabs.rulesUsers': "用户分配",
+  'tabs.embedding': "向量搜索",
   'tabs.scrollLeft': "向左滚动标签",
   'tabs.scrollRight': "向右滚动标签",
   'common.save': "保存",
@@ -365,6 +392,18 @@ export const zh = {
   'composer.user': "用户",
   'composer.hint': "此会话由谁回答",
   'head.youAreTalkingTo': "正在与",
+  'embedding.model': "模型",
+  'embedding.cacheDir': "缓存目录",
+  'embedding.vectors': "个向量",
+  'embedding.notDownloaded': "未下载",
+  'embedding.downloading': "下载中",
+  'embedding.indexing': "索引中",
+  'embedding.ready': "就绪",
+  'embedding.disabled': "向量搜索已关闭",
+  'embedding.disabledHint': "在插件配置中开启以获得语义搜索；关键词搜索始终可用。",
+  'embedding.unknown': "状态未知",
+  'embedding.download': "下载模型",
+  'embedding.reindex': "重新索引"
 };
 
 export const DICTIONARIES = Object.freeze({ en, ru, zh });

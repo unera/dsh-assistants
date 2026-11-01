@@ -20,8 +20,9 @@ import { DICTIONARIES, NS } from './locales.js';
 import { mountStyle } from './styles.js';
 import { safeMount as safeMountRaw, watchComposerSlot, watchSlotEntry } from './mounting.js';
 import { reportClient } from './api.js';
+import { EmbeddingCard, embeddingLabel } from './embedding.js';
 
-export { AssistantsPage, AssistantsPicker, PersonaScreen };
+export { AssistantsPage, AssistantsPicker, PersonaScreen, EmbeddingCard, embeddingLabel };
 export { safeMount, pickComposerSlot, COMPOSER_SLOTS } from './mounting.js';
 export { innerPanel } from './format.js';
 export {

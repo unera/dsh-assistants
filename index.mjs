@@ -34,6 +34,7 @@ import { DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
 import { assistantsPrompt } from './lib/assistantsPrompt.mjs';
+import { LocalEmbedder } from './lib/embedder.mjs';
 
 export const name = 'dsh-assistants';
 
@@ -80,7 +81,17 @@ export function normalizeConfig(raw = {}, env = process.env) {
     // cache; the path is configurable so a host can put it anywhere.
     memoryFile: typeof value.memoryFile === 'string' && value.memoryFile !== ''
       ? path.resolve(value.memoryFile)
-      : path.join(home, 'storages', 'dsh-assistants-memory.sqlite')
+      : path.join(home, 'storages', 'dsh-assistants-memory.sqlite'),
+    // Local ONNX embedding (vector search). Fully optional: disabled means search
+    // stays FTS-only and nothing downloads. The model id and cache dir are
+    // configurable; unset values keep the embedder defaults.
+    embedDisabled: value.embedDisabled === true || value.embed?.disabled === true || ['1', 'true', 'yes', 'on'].includes(String(env.DSH_ASSISTANTS_EMBED_DISABLED ?? '').toLowerCase()),
+    embedModel: typeof value.embedModel === 'string' && value.embedModel !== ''
+      ? value.embedModel
+      : (typeof env.DSH_ASSISTANTS_EMBED_MODEL === 'string' && env.DSH_ASSISTANTS_EMBED_MODEL !== '' ? env.DSH_ASSISTANTS_EMBED_MODEL : null),
+    embedCacheDir: typeof value.embedCacheDir === 'string' && value.embedCacheDir !== ''
+      ? path.resolve(value.embedCacheDir)
+      : (typeof env.DSH_ASSISTANTS_EMBED_CACHE_DIR === 'string' && env.DSH_ASSISTANTS_EMBED_CACHE_DIR !== '' ? path.resolve(env.DSH_ASSISTANTS_EMBED_CACHE_DIR) : null)
   };
 }
 
@@ -186,7 +197,17 @@ export function createPlugin(config = {}, deps = {}) {
   // Pair memory now lives in SQLite; the JSON store keeps its `memory` field only as
   // the legacy source the one-time migration below reads from. Created before the
   // prompt path so the very first render already answers from the new store.
-  const memoryStore = deps.memoryStore ?? createMemoryStore({ file: settings.memoryFile, log });
+  // The embedder is a lazy config holder: no model is imported or downloaded here.
+  const embedCacheDir = settings.embedCacheDir ?? path.join(settings.home, 'dsh-assistants', 'models');
+  const embedModel = settings.embedModel ?? 'Xenova/multilingual-e5-small';
+  const embedder = settings.embedDisabled
+    ? null
+    : new LocalEmbedder({
+        model: embedModel,
+        cacheDir: embedCacheDir,
+        log
+      });
+  const memoryStore = deps.memoryStore ?? createMemoryStore({ file: settings.memoryFile, log, embedder });
   try {
     const migration = memoryStore.migrateFromJson(store.state.memory);
     if (migration.migrated > 0) {
@@ -303,6 +324,10 @@ export function createPlugin(config = {}, deps = {}) {
     memory,
     log,
     clientReports,
+    memoryStore,
+    embedder,
+    embedModel: settings.embedDisabled ? null : embedModel,
+    embedCacheDir: settings.embedDisabled ? null : embedCacheDir,
     // Functions, not values: both are created later, inside `mount`.
     bots: () => bots,
     fullPrompt: () => fullPrompt,
@@ -644,7 +669,7 @@ export function createPlugin(config = {}, deps = {}) {
         if (owner.sessionId === null) return NO_SESSION;
         const bucket = bucketArgOf(args?.bucket);
         if (bucket === undefined) return { ok: false, error: 'bucket must be au or ua' };
-        const rows = memoryStore.search(String(args?.query ?? ''), {
+        const rows = await memoryStore.search(String(args?.query ?? ''), {
           userId: owner.userId,
           assistantId: owner.assistantId,
           bucket,

@@ -48,5 +48,13 @@
   },
   "devDependencies": {
     "esbuild": "^0.25.9"
+  },
+  "peerDependencies": {
+    "@huggingface/transformers": ">=4.2.0 <5"
+  },
+  "peerDependenciesMeta": {
+    "@huggingface/transformers": {
+      "optional": true
+    }
   }
 }
