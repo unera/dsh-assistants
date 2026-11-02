@@ -46,9 +46,9 @@ export const inject = ['systemPrompt', 'tools'];
 export const PLUGIN_NAME = 'dsh-assistants';
 export const SECTION_NAME = 'dsh-assistants:personas';
 export const SECTION_ORDER = 120;
-// Not `memory_save`: that name belongs to dsh-mneme, and a duplicate makes
-// tools.register() throw for whichever plugin registers second.
-export const TOOL_NAME = 'pair_memory_save';
+// Every model-facing tool is prefixed `dsha_` so it can never collide with the
+// `memory_*` tools registered by dsh-mneme on the same host.
+export const TOOL_NAME = 'dsha_save';
 
 const PACKAGE_DEFAULTS = new URL('./defaults.json', import.meta.url);
 
@@ -575,7 +575,7 @@ export function createPlugin(config = {}, deps = {}) {
   const NO_SESSION = { ok: false, error: 'no session on this call' };
   const SUBAGENT_REFUSAL = { ok: false, error: 'subagents cannot write memory: only the main session does' };
 
-  /** The model-facing tools: pair_memory_save (kept name) plus the SQLite tools. */
+  /** The model-facing tools: dsha_save plus the SQLite read/write tools. */
   function memoryToolDefinition() {
     return {
       name: TOOL_NAME,
@@ -636,15 +636,25 @@ export function createPlugin(config = {}, deps = {}) {
 
   function memorySearchDefinition() {
     return {
-      name: 'memory_search',
+      name: 'dsha_search',
       description:
-        'Search this user\'s memory. Default: facts (au) plus this assistant\'s rules (ua) for the current user. ' +
+        'Search this user\'s memory. ' +
+        'mode=auto (default) ranks exact-token matches first and fills the rest semantically; ' +
+        'mode=keyword is lexical only and never uses the vector index; ' +
+        'mode=vector is semantic first and falls back to keyword when no vector is available; ' +
+        'mode=hybrid puts semantic matches first and fills the remaining slots with keyword matches. ' +
+        'Default scope: facts (au) plus this assistant\'s rules (ua) for the current user. ' +
         'Use bucket=au for facts about the person only, bucket=ua for this pair\'s rules only.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           query: { type: 'string', description: 'Search text' },
+          mode: {
+            type: 'string',
+            enum: ['auto', 'keyword', 'vector', 'hybrid'],
+            description: 'auto = lexical first then semantic; keyword = lexical only; vector = semantic first with lexical fallback; hybrid = semantic first then lexical'
+          },
           bucket: { type: 'string', enum: ['au', 'ua'], description: 'Limit to one bucket' },
           limit: { type: 'integer', description: 'Max rows (default 10)' }
         },
@@ -673,7 +683,8 @@ export function createPlugin(config = {}, deps = {}) {
           userId: owner.userId,
           assistantId: owner.assistantId,
           bucket,
-          limit: limitArgOf(args?.limit, 10)
+          limit: limitArgOf(args?.limit, 10),
+          mode: typeof args?.mode === 'string' ? args.mode : 'auto'
         });
         return { ok: true, rows };
       }
@@ -682,13 +693,13 @@ export function createPlugin(config = {}, deps = {}) {
 
   function memoryUpdateDefinition() {
     return {
-      name: 'memory_update',
+      name: 'dsha_update',
       description: 'Replace the body of one memory row you own, keeping its id and history.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'integer', description: 'Row id from memory_list or memory_search' },
+          id: { type: 'integer', description: 'Row id from dsha_list or dsha_search' },
           text: { type: 'string', description: 'The new text' }
         },
         required: ['id', 'text']
@@ -721,13 +732,13 @@ export function createPlugin(config = {}, deps = {}) {
 
   function memoryForgetDefinition() {
     return {
-      name: 'memory_forget',
+      name: 'dsha_forget',
       description: 'Archive one memory row you own (reversible: it stops being injected but is not deleted).',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'integer', description: 'Row id from memory_list or memory_search' }
+          id: { type: 'integer', description: 'Row id from dsha_list or dsha_search' }
         },
         required: ['id']
       },
@@ -759,7 +770,7 @@ export function createPlugin(config = {}, deps = {}) {
 
   function memoryListDefinition() {
     return {
-      name: 'memory_list',
+      name: 'dsha_list',
       description:
         'List this user\'s memory rows. Default: facts (au) plus this assistant\'s rules (ua). ' +
         'Use bucket to narrow to one bucket.',
@@ -803,7 +814,7 @@ export function createPlugin(config = {}, deps = {}) {
 
   function memoryMoveDefinition() {
     return {
-      name: 'memory_move',
+      name: 'dsha_move',
       description: 'Move rows out of the unassigned-user bucket (u-nouser) into a real user, merging hash duplicates.',
       parameters: {
         type: 'object',

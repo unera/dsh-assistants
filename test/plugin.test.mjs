@@ -224,9 +224,9 @@ test('choosing a user for a session changes the pair the memory is read from', (
   dispose();
 });
 
-test('pair_memory_save writes the SQLite bucket and refuses subagents', async () => {
+test('dsha_save writes the SQLite bucket and refuses subagents', async () => {
   const { tools, plugin, dispose } = harness();
-  const tool = tools.find((entry) => entry.name === 'pair_memory_save');
+  const tool = tools.find((entry) => entry.name === 'dsha_save');
   assert.ok(tool, 'the tool is registered');
 
   const main = await tool.execute({ text: 'любит короткие ответы' }, { agent: agentOf('session-main') });
@@ -331,7 +331,7 @@ test('routes and the tool are registered when the services appear later', () => 
 
   assert.equal(fire('tools'), true);
   assert.equal(tools.length, 6);
-  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
   disposeAll();
 });
 
@@ -340,7 +340,7 @@ test('model tools are available before a deferred tools effect runs', () => {
   handlers.get('agent/created')({ agent: agentOf('session-new') });
 
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);
@@ -357,7 +357,7 @@ test('a host lifecycle exposes model tools declared by the plugin before first t
   assert.deepEqual(module.inject, ['systemPrompt', 'tools']);
   assert.equal(pendingInjections().includes('tools'), true);
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);

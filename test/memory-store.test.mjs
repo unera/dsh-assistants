@@ -196,7 +196,7 @@ test('migration imports the legacy JSON memory once and is idempotent', () => {
   store.close();
 });
 
-test('merge via memory_move keeps FTS in sync, and the UPDATE trigger syncs new words', async () => {
+test('merge via move keeps FTS in sync, and the UPDATE trigger syncs new words', async () => {
   const file = tempDb();
   const store = createMemoryStore({ file });
 
@@ -377,6 +377,91 @@ test('backfill indexes existing rows, records a run, and is idempotent', async (
   assert.equal(second.alreadyDone, true);
   assert.equal(second.indexed, 0);
   assert.equal(store.vectorInfo().indexed, 2, 'the second run indexed nothing new');
+
+  store.close();
+});
+
+test('keyword mode is lexical only and never touches the embedder', async () => {
+  const file = tempDb();
+  const seed = createMemoryStore({ file });
+  seed.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'точное слово' });
+  seed.close();
+
+  let embedCalls = 0;
+  const store = createMemoryStore({
+    file,
+    embedder: {
+      modelKey: 'test/spy',
+      async embedSingle() {
+        embedCalls += 1;
+        return null;
+      }
+    }
+  });
+  const rows = await store.search('точное', { userId: 'u-1', mode: 'keyword' });
+  assert.equal(rows.length, 1);
+  assert.equal(embedCalls, 0, 'the embedder was never asked');
+  store.close();
+});
+
+test('vector mode degrades to lexical when there is no model', async () => {
+  const store = createMemoryStore({
+    file: tempDb(),
+    embedder: {
+      modelKey: 'test/unavailable',
+      async embedSingle() {
+        throw new Error('no model');
+      }
+    }
+  });
+  store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'точное слово' });
+
+  const rows = await store.search('точное', { userId: 'u-1', mode: 'vector' });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].body, 'точное слово');
+  store.close();
+});
+
+test('vector mode returns the semantic row when the model is present', async () => {
+  const cat = [1, 0, 0, 0];
+  const store = createMemoryStore({
+    file: tempDb(),
+    embedder: fakeEmbedder({
+      vectors: {
+        'любит кошек': cat,
+        'пушистое домашнее животное': cat
+      }
+    })
+  });
+  const { id } = store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'любит кошек' });
+  await store.flushVectors();
+
+  const rows = await store.search('пушистое домашнее животное', { userId: 'u-1', mode: 'vector' });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, id);
+  store.close();
+});
+
+test('auto ranks lexical first while hybrid ranks semantic first', async () => {
+  const store = createMemoryStore({
+    file: tempDb(),
+    embedder: fakeEmbedder({
+      vectors: {
+        'кошка сидит': [1, 0, 0, 0],
+        'собака бежит': [0, 0, 0, 1],
+        'кошка': [0, 0, 0, 1] // the vector prefers "собака"; the exact token must win in auto
+      }
+    })
+  });
+  store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'кошка сидит' });
+  store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'собака бежит' });
+  await store.flushVectors();
+
+  const auto = await store.search('кошка', { userId: 'u-1', mode: 'auto' });
+  assert.deepEqual(auto.map((row) => row.body), ['кошка сидит', 'собака бежит'], 'auto: exact-token first');
+
+  const hybrid = await store.search('кошка', { userId: 'u-1', mode: 'hybrid' });
+  assert.deepEqual(hybrid.map((row) => row.body), ['собака бежит', 'кошка сидит'], 'hybrid: semantic first');
 
   store.close();
 });

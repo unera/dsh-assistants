@@ -60,7 +60,7 @@ async function hostTools() {
 test('tool schemas use single type strings (DSH rejects type arrays)', () => {
   const { definitions, dispose } = registeredDefinitions();
   assert.deepEqual(definitions.map((d) => d.name), [
-    'pair_memory_save', 'memory_search', 'memory_update', 'memory_forget', 'memory_list', 'memory_move'
+    'dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move'
   ]);
   for (const definition of definitions) {
     assert.deepEqual(typeArrays(definition.parameters), [], `${definition.name} parameters`);
@@ -71,9 +71,9 @@ test('tool schemas use single type strings (DSH rejects type arrays)', () => {
 
 test('a rejected tool is logged, not thrown', () => {
   const { warnings, dispose } = registeredDefinitions(() => {
-    throw new Error('tool "pair_memory_save" is already registered');
+    throw new Error('tool "dsha_save" is already registered');
   });
-  assert.ok(warnings.some((w) => w.includes('cannot register pair_memory_save')));
+  assert.ok(warnings.some((w) => w.includes('cannot register dsha_save')));
   dispose?.();
 });
 
@@ -90,17 +90,15 @@ test('the installed DSH host accepts every tool definition', async (t) => {
   dispose?.();
 });
 
-test('the plugin takes over the mneme memory tools but keeps save distinct', () => {
-  // The plugin replaces dsh-mneme (spec §1), so it takes over four of its names;
-  // the save tool keeps its own name so it never collides with mneme's memory_save.
-  const stillMneme = ['memory_save', 'memory_get', 'memory_delete', 'memory_archive', 'memory_register_document', 'memory_runtime'];
+test('this plugin registers exactly the dsha_* tools and none of mneme\'s memory_* names', () => {
   const { definitions, dispose } = registeredDefinitions();
   const names = definitions.map((definition) => definition.name);
-  assert.equal(names.includes('pair_memory_save'), true);
-  assert.equal(names.includes('memory_search'), true);
-  assert.equal(names.includes('memory_update'), true);
-  assert.equal(names.includes('memory_forget'), true);
-  assert.equal(names.includes('memory_list'), true);
-  for (const name of stillMneme) assert.equal(names.includes(name), false, name);
+  assert.deepEqual(names, ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
+  // The dsha_ prefix is what avoids colliding with dsh-mneme's memory_* tools,
+  // which are also loaded on this host. No memory_* or legacy name may remain.
+  for (const name of names) assert.equal(name.startsWith('dsha_'), true, name);
+  for (const forbidden of ['memory_save', 'memory_search', 'memory_list', 'memory_update', 'memory_forget', 'memory_move', 'memory_get', 'memory_delete', 'memory_archive', 'pair_memory_save']) {
+    assert.equal(names.includes(forbidden), false, forbidden);
+  }
   dispose?.();
 });

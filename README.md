@@ -86,8 +86,8 @@ two buckets and only two:
 
 | key | meaning | written by |
 | --- | --- | --- |
-| `au:<assistant>:<user>` | what this assistant knows about this person | the model, via `pair_memory_save` |
-| `ua:<user>:<assistant>` | how this person wants this assistant to answer | the model, via `pair_memory_save` |
+| `au:<assistant>:<user>` | what this assistant knows about this person | the model, via `dsha_save` |
+| `ua:<user>:<assistant>` | how this person wants this assistant to answer | the model, via `dsha_save` |
 
 Each bucket also has a **summary** — `rau:<assistant>:<user>` for `au:`,
 `rua:<user>:<assistant>` for `ua:` — and the prompt prints the summary when it
@@ -148,7 +148,7 @@ written atomically, watched, and applied without a restart. The package ships
 
 ## Memory search (semantic, optional)
 
-`memory_search` is hybrid: exact-token FTS first, then a semantic top-k over locally
+`dsha_search` is hybrid: exact-token FTS first, then a semantic top-k over locally
 stored vectors, merged deterministically. The embedder is fully local ONNX inference
 through `@huggingface/transformers` (transformers.js) — no HTTP embedding API and no
 API key. The only network use is the one-time download of the ONNX weights, which
