@@ -81,6 +81,21 @@ function row(label, value, extra = null, title = null) {
   );
 }
 
+const BANKS = ['about-user', 'for-this-user', 'memory', 'assistant-notes'];
+
+/** The four compact totals lines shown under the state fieldset. */
+function memorySummaryRows(t, memory) {
+  const unknown = t('embedding.unknownValue');
+  const rows = memory?.rows ?? {};
+  const lastWrite = memory?.lastWrite ?? {};
+  return [
+    [t('embedding.bankRows'), BANKS.map((bank) => `${bank} ${rows[bank] ?? 0}`).join(' · ')],
+    [t('embedding.people'), `${t('embedding.users')} ${memory?.distinctUsers ?? 0} · ${t('embedding.assistants')} ${memory?.distinctAssistants ?? 0}`],
+    [t('embedding.totals'), `${memory?.total ?? 0} (${t('embedding.archived')} ${memory?.archived ?? 0} · ${t('embedding.vectorized')} ${memory?.withVector ?? 0} · ${t('embedding.db')} ${formatMegabytes(memory?.dbSize) ?? unknown})`],
+    [t('embedding.updated'), BANKS.map((bank) => `${bank} ${lastWrite[bank] ?? unknown}`).join(' · ')]
+  ];
+}
+
 export function EmbeddingCard({ t }) {
   const translate = typeof t === 'function' ? t : (key) => key;
   const [status, setStatus] = useState(null);
@@ -142,48 +157,65 @@ export function EmbeddingCard({ t }) {
           `${lastRun.kind ?? unknown}, ${lastRun.status ?? unknown}, ${lastRun.rows ?? 0} ${translate('embedding.rows')}, ${formatSeconds(lastRun.ms) ?? unknown}, ${lastRun.finishedAt ?? unknown}`
         ].join(': ');
 
-  return h(
-    'fieldset',
-    { className: 'da-embedding' },
-    h('legend', null, translate('embedding.legend')),
-    row(translate('embedding.model'), status?.model ?? unknown, null, modelHint),
-    row(
-      translate('embedding.status'),
-      embeddingStatusText(translate, status),
-      status?.enabled === true && !downloaded && !running && !busy
-        ? h(
-            'button',
-            {
-              type: 'button',
-              className: 'da-button da-button--compact',
-              title: translate('embedding.download'),
-              'aria-label': translate('embedding.download'),
-              disabled: busy || running,
-              onClick: () => start('download', downloadEmbeddingModel)
-            },
-            action === 'download' ? `${translate('embedding.download')}…` : translate('embedding.download')
-          )
-        : null
+  const summary = memorySummaryRows(translate, status?.memory ?? null);
+
+  return [
+    h(
+      'fieldset',
+      { className: 'da-embedding' },
+      h('legend', null, translate('embedding.legend')),
+      row(translate('embedding.model'), status?.model ?? unknown, null, modelHint),
+      row(
+        translate('embedding.status'),
+        embeddingStatusText(translate, status),
+        status?.enabled === true && !downloaded && !running && !busy
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'da-button da-button--compact',
+                title: translate('embedding.download'),
+                'aria-label': translate('embedding.download'),
+                disabled: busy || running,
+                onClick: () => start('download', downloadEmbeddingModel)
+              },
+              action === 'download' ? `${translate('embedding.download')}…` : translate('embedding.download')
+            )
+          : null
+      ),
+      row(
+        translate('embedding.vectorsLabel'),
+        status?.enabled === true ? `${status.indexed ?? 0} / ${status.total ?? 0}` : '—',
+        downloaded
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'da-button da-button--compact',
+                title: lastRunHint,
+                'aria-label': translate('embedding.reindex'),
+                disabled: busy || running,
+                onClick: () => start('reindex', reindexEmbedding)
+              },
+              action === 'reindex' ? `${translate('embedding.reindex')}…` : translate('embedding.reindex')
+            )
+          : null
+      ),
+      notice === null ? null : h('p', { className: 'da-status da-status--ok' }, notice),
+      error === null ? null : h('p', { className: 'da-error' }, error)
     ),
-    row(
-      translate('embedding.vectorsLabel'),
-      status?.enabled === true ? `${status.indexed ?? 0} / ${status.total ?? 0}` : '—',
-      downloaded
-        ? h(
-            'button',
-            {
-              type: 'button',
-              className: 'da-button da-button--compact',
-              title: lastRunHint,
-              'aria-label': translate('embedding.reindex'),
-              disabled: busy || running,
-              onClick: () => start('reindex', reindexEmbedding)
-            },
-            action === 'reindex' ? `${translate('embedding.reindex')}…` : translate('embedding.reindex')
-          )
-        : null
-    ),
-    notice === null ? null : h('p', { className: 'da-status da-status--ok' }, notice),
-    error === null ? null : h('p', { className: 'da-error' }, error)
-  );
+    h(
+      'fieldset',
+      { className: 'da-embedding da-embedding__summary' },
+      h('legend', null, translate('embedding.summaryTitle')),
+      ...summary.map(([label, value]) =>
+        h(
+          'div',
+          { className: 'da-embedding__summary-row' },
+          h('span', { className: 'da-embedding__label' }, `${label}: `),
+          h('span', { className: 'da-embedding__value' }, value)
+        )
+      )
+    )
+  ];
 }

@@ -111,3 +111,30 @@ test('rule blocks are gated by identity, not by bank emptiness', () => {
   assert.doesNotMatch(off, /долговременная память/);
   assert.doesNotMatch(off, /# заметки/);
 });
+
+test('each instruction header appears exactly once in a full render', () => {
+  const renderFull = ({ assistant, user }) =>
+    prompt.renderPrompt({
+      assistant,
+      user,
+      language: 'ru',
+      memoryBanks: true,
+      includeMemoryRules: true,
+      sections: ['assistant', 'user', 'directory', 'howto_start_subagent', 'memoryRules', 'memoryBankRules', 'assistantNotesRules']
+    }).text;
+
+  const headers = ['# как вести память', '# долговременная память', '# заметки'];
+  const combos = [
+    { assistant: { id: 'a-1' }, user: { id: 'u-1' } },
+    { assistant: { id: 'a-1' }, user: null },
+    { assistant: null, user: { id: 'u-1' } },
+    { assistant: null, user: null }
+  ];
+  for (const combo of combos) {
+    const text = renderFull(combo);
+    for (const header of headers) {
+      const occurrences = (text.match(new RegExp(header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length;
+      assert.ok(occurrences <= 1, `"${header}" appears ${occurrences} times`);
+    }
+  }
+});

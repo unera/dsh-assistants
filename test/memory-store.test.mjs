@@ -489,9 +489,9 @@ test('memory rows store ttl/session/seq/project, never dedupe, and name the buck
   assert.equal(list.length, 2);
   assert.equal(list[0].ttlClass, 'medium', 'newest first, the duplicate carries its own ttl');
 
-  // A default ttl is applied when none is given.
+  // A default ttl is applied when none is given: long.
   const noTtl = store.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-1', text: 'ещё одна запись' });
-  assert.equal(store.get(noTtl.id).ttlClass, 'short');
+  assert.equal(store.get(noTtl.id).ttlClass, 'long');
   store.close();
 });
 
@@ -554,4 +554,27 @@ test('the bucket migration preserves old rows and opens the new buckets', async 
   assert.equal(reopened.list({ userId: 'u-1', bucket: 'au' }).length, 1);
   assert.equal(reopened.list({ userId: 'u-1', bucket: 'mem' }).length, 1);
   reopened.close();
+});
+
+test('memoryStats returns counts, never user or assistant lists', () => {
+  const store = createMemoryStore({ file: tempDb() });
+  store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'факт А' });
+  store.save({ bucket: 'au', assistantId: 'a-2', userId: 'u-1', text: 'факт Б' });
+  store.save({ bucket: 'ua', assistantId: 'a-1', userId: 'u-1', text: 'правило' });
+  store.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-2', text: 'память' });
+  store.save({ bucket: 'an', assistantId: 'a-1', userId: 'u-1', text: 'заметка' });
+
+  const stats = store.memoryStats();
+  assert.deepEqual(stats.rows, { 'about-user': 2, 'for-this-user': 1, 'memory': 1, 'assistant-notes': 1 });
+  assert.equal(stats.distinctUsers, 2, 'u-1 from au, u-2 from mem');
+  assert.equal(stats.distinctAssistants, 1, 'a-1 only appears in ua and an');
+  assert.equal(stats.total, 5);
+  assert.equal(stats.archived, 0);
+  assert.equal(stats.withVector, 0);
+  assert.ok(stats.dbSize > 0);
+  assert.equal(stats.lastWrite['about-user'] !== null, true);
+  // The payload is totals only: no individual id may leak through.
+  assert.equal(JSON.stringify(stats).includes('u-1'), false);
+  assert.equal(JSON.stringify(stats).includes('a-1'), false);
+  store.close();
 });

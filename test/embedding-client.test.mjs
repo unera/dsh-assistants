@@ -94,7 +94,17 @@ const en = {
   'embedding.downloadStarted': 'download started',
   'embedding.reindexStarted': 'reindex started',
   'embedding.alreadyDone': 'already done',
-  'embedding.alreadyRunning': 'already running'
+  'embedding.alreadyRunning': 'already running',
+  'embedding.summaryTitle': 'Summary',
+  'embedding.bankRows': 'Rows',
+  'embedding.people': 'People',
+  'embedding.totals': 'Total',
+  'embedding.updated': 'Updated',
+  'embedding.archived': 'archived',
+  'embedding.vectorized': 'vectors',
+  'embedding.db': 'db',
+  'embedding.users': 'users',
+  'embedding.assistants': 'assistants'
 };
 const t = (key) => en[key] ?? key;
 
@@ -233,4 +243,33 @@ test('a download action fires and refetches status immediately', async () => {
   } finally {
     delete globalThis.fetch;
   }
+});
+
+test('the summary shows counts, renders zero for empty banks, and lists no users', () => {
+  const { EmbeddingCard } = loadBundle();
+  hookSeq = [{
+    enabled: true,
+    downloaded: true,
+    model: 'X',
+    cacheDir: '/c',
+    indexed: 1,
+    total: 1,
+    memory: {
+      rows: { 'about-user': 2, 'for-this-user': 1, 'memory': 0, 'assistant-notes': 0 },
+      distinctUsers: 2,
+      distinctAssistants: 1,
+      total: 3,
+      archived: 1,
+      withVector: 2,
+      dbSize: 1048576,
+      lastWrite: { 'about-user': '2024-01-01T00:00:00Z', 'for-this-user': null, 'memory': null, 'assistant-notes': null }
+    }
+  }, null, null, null];
+  hookIndex = 0;
+  const text = textContent(EmbeddingCard({ t }));
+  assert.ok(text.includes('Rows: about-user 2 · for-this-user 1 · memory 0 · assistant-notes 0'), 'bank counts appear, empty banks show 0');
+  assert.ok(text.includes('People: users 2 · assistants 1'));
+  assert.ok(text.includes('Total: 3 (archived 1 · vectors 2 · db 1.0 MB)'));
+  assert.ok(text.includes('Updated: about-user 2024-01-01T00:00:00Z · for-this-user unknown · memory unknown · assistant-notes unknown'));
+  assert.doesNotMatch(text, /u-unera|a-kesha/, 'no individual user or assistant is listed');
 });

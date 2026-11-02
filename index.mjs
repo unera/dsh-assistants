@@ -636,7 +636,7 @@ export function createPlugin(config = {}, deps = {}) {
           ttl: {
             type: 'string',
             enum: ['long', 'medium', 'short'],
-            description: 'How long the memory matters; only used with target=memory'
+            description: 'How long the memory matters; only used with target=memory (default long)'
           }
         },
         required: ['text']
@@ -680,7 +680,7 @@ export function createPlugin(config = {}, deps = {}) {
           assistantId: owner.assistantId,
           userId: owner.userId,
           text: args?.text,
-          ttlClass: kind === 'mem' ? (ttl ?? 'short') : null,
+          ttlClass: kind === 'mem' ? (ttl ?? 'long') : null,
           sessionId: kind === 'mem' ? owner.sessionId : null,
           seq: kind === 'mem' ? owner.seq : null,
           project: kind === 'mem' ? owner.project : null
