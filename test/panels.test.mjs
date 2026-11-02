@@ -200,3 +200,26 @@ test('switching the transport clears the fields that no longer apply', () => {
   assert.deepEqual(saved, { assign: 'a-1', transport: 'web' });
   assert.equal('bot_id' in saved, false, 'the telegram bot id is gone');
 });
+
+test('the memory tab bar has four entries on both screens', () => {
+  const exports = loadBundle();
+  const cases = [
+    { isUserScreen: false, seq: [0, 'memory', 'u-1'], list: [assistant] },
+    { isUserScreen: true, seq: [0, 'memory', 'u-1', ''], list: [user] }
+  ];
+  for (const entry of cases) {
+    hookSeq = entry.seq;
+    hookIndex = 0;
+    const nodes = expand(exports.PersonaScreen(propsFor({ isUserScreen: entry.isUserScreen, list: entry.list })));
+    for (const key of ['memory.forUser', 'memory.aboutUser', 'memory.memoryBank', 'memory.notesBank']) {
+      assert.ok(nodes.includes(key), `${key} on the ${entry.isUserScreen ? 'user' : 'assistant'} screen`);
+    }
+  }
+});
+
+test('the outer and inner memory tab labels differ', () => {
+  const exports = loadBundle();
+  assert.notEqual(exports.DICTIONARIES.ru['tabs.embedding'], exports.DICTIONARIES.ru['tabs.memory']);
+  assert.equal(exports.DICTIONARIES.ru['tabs.embedding'], 'Управление памятью');
+  assert.equal(exports.DICTIONARIES.ru['tabs.memory'], 'Накопленная память');
+});

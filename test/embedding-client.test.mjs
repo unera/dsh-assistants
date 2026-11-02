@@ -293,9 +293,8 @@ test('the bank list renders rows, ttl, the empty line, and a next button that di
     true
   ];
   hookIndex = 0;
-  const tree = BankRows({ t, bank: 'memory', session: 's1' });
+  const tree = BankRows({ t, bank: 'memory', user: 'u-1' });
   const text = textContent(tree);
-  assert.ok(text.includes('Shared memory'), 'title renders');
   assert.ok(text.includes('запись два'));
   assert.ok(text.includes('long'));
   const buttons = findRaw(tree, (n) => n.type === 'button');
@@ -304,13 +303,21 @@ test('the bank list renders rows, ttl, the empty line, and a next button that di
 
   hookSeq = [[], null, false, false, null, true];
   hookIndex = 0;
-  const empty = BankRows({ t, bank: 'memory', session: 's1' });
+  const empty = BankRows({ t, bank: 'memory', user: 'u-1' });
   assert.ok(textContent(empty).includes('empty — rows appear when the assistant writes long-term memory'));
   assert.equal(findRaw(empty, (n) => n.type === 'button').length, 0, 'no next button on an empty bank');
 
   hookSeq = [[{ id: 1, text: 'одна', ttlClass: null, createdAt: '2024-01-01T00:00:00Z' }], 1, false, false, null, true];
   hookIndex = 0;
-  const done = BankRows({ t, bank: 'assistant-notes', session: 's1' });
+  const done = BankRows({ t, bank: 'assistant-notes', assistant: 'a-1' });
   assert.equal(findRaw(done, (n) => n.type === 'button').length, 0, 'next button gone at the end');
-  assert.ok(textContent(done).includes("Assistant's memory"));
+});
+
+test('an empty selection shows the explanatory line instead of an error', () => {
+  const { BankRows } = loadBundle();
+  hookSeq = [[], null, false, false, null, true];
+  hookIndex = 0;
+  const tree = BankRows({ t, bank: 'memory', user: '' });
+  assert.ok(textContent(tree).includes('empty — rows appear when the assistant writes long-term memory'));
+  assert.equal(findRaw(tree, (n) => n.type === 'button').length, 0);
 });
