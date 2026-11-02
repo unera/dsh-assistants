@@ -1030,6 +1030,16 @@ function ruleToDraft(rule) {
 export function AssistantsPage(props) {
   const { t } = props ?? {};
   const translate = typeof t === 'function' ? t : (key) => key;
+  // The settings section is global, so the current session comes from the slot
+  // props when the host provides them, or from the page URL as a fallback.
+  const session =
+    typeof props?.session === 'string'
+      ? props.session
+      : typeof props?.sessionId === 'string'
+        ? props.sessionId
+        : typeof location !== 'undefined'
+          ? new URLSearchParams(location.search).get('session') ?? ''
+          : '';
   const { state, error, loading, reload } = usePluginState(0);
   const data = pickState(state);
   const [tab, setTab] = useState('assistants');
@@ -1277,7 +1287,7 @@ export function AssistantsPage(props) {
     }
 
     if (tab === 'embedding') {
-      return h(EmbeddingCard, { t: translate });
+      return h(EmbeddingCard, { t: translate, session });
     }
 
     return h('p', { className: 'da-hint' }, translate('common.empty'));

@@ -165,7 +165,12 @@ export const en = {
   'embedding.users': "users",
   'embedding.assistants': "assistants",
   'embedding.download': "Download model",
-  'embedding.reindex': "Reindex"
+  'embedding.reindex': "Reindex",
+  'bank.memoryTitle': "Shared memory",
+  'bank.notesTitle': "Assistant's memory",
+  'bank.memoryEmpty': "This bank is empty — rows appear when the assistant writes long-term memory",
+  'bank.notesEmpty': "This bank is empty — notes appear when the assistant writes to itself",
+  'bank.next': "Next"
 };
 
 export const ru = {
@@ -326,7 +331,12 @@ export const ru = {
   'embedding.users': "пользователей",
   'embedding.assistants': "ассистентов",
   'embedding.download': "Скачать модель",
-  'embedding.reindex': "Переиндексировать"
+  'embedding.reindex': "Переиндексировать",
+  'bank.memoryTitle': "Общая память",
+  'bank.notesTitle': "Память ассистента",
+  'bank.memoryEmpty': "Пока пусто — записи появятся, когда ассистент сохранит долговременную память",
+  'bank.notesEmpty': "Пока пусто — заметки появятся, когда ассистент запишет заметку себе",
+  'bank.next': "Следующие"
 };
 
 export const zh = {
@@ -487,7 +497,12 @@ export const zh = {
   'embedding.users': "用户",
   'embedding.assistants': "助手",
   'embedding.download': "下载模型",
-  'embedding.reindex': "重新索引"
+  'embedding.reindex': "重新索引",
+  'bank.memoryTitle': "共同记忆",
+  'bank.notesTitle': "助手的记忆",
+  'bank.memoryEmpty': "目前为空——当助手保存长期记忆时，这里会出现记录",
+  'bank.notesEmpty': "目前为空——当助手给自己写便条时，这里会出现记录",
+  'bank.next': "下一页"
 };
 
 export const DICTIONARIES = Object.freeze({ en, ru, zh });

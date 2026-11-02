@@ -9,6 +9,7 @@
 
 import { createElement as h, useEffect, useState } from 'react';
 import { downloadEmbeddingModel, getEmbeddingStatus, reindexEmbedding } from './api.js';
+import { BankRows } from './bank-rows.js';
 
 /** Bytes → a short megabyte string, or null when the number is unusable. */
 export function formatMegabytes(bytes) {
@@ -96,7 +97,7 @@ function memorySummaryRows(t, memory) {
   ];
 }
 
-export function EmbeddingCard({ t }) {
+export function EmbeddingCard({ t, session = '' }) {
   const translate = typeof t === 'function' ? t : (key) => key;
   const [status, setStatus] = useState(null);
   const [action, setAction] = useState(null);
@@ -216,6 +217,8 @@ export function EmbeddingCard({ t }) {
           h('span', { className: 'da-embedding__value' }, value)
         )
       )
-    )
+    ),
+    h(BankRows, { t: translate, bank: 'memory', session }),
+    h(BankRows, { t: translate, bank: 'assistant-notes', session })
   ];
 }

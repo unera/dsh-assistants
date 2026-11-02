@@ -654,7 +654,7 @@ export function createPlugin(config = {}, deps = {}) {
           }
         },
         render: (_args, value) => [
-          { type: 'text', text: value?.ok === true ? `remembered (${value.bucket})` : `not saved: ${value?.error ?? 'unknown'}` }
+          { type: 'text', text: value?.ok !== true ? `not saved: ${value?.error ?? 'unknown'}` : value?.deduped === true ? `already stored, unchanged (${value.bucket})` : `saved (${value.bucket})` }
         ]
       },
       async execute(args, exec) {

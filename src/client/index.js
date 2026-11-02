@@ -21,12 +21,14 @@ import { mountStyle } from './styles.js';
 import { safeMount as safeMountRaw, watchComposerSlot, watchSlotEntry } from './mounting.js';
 import { reportClient } from './api.js';
 import { EmbeddingCard, embeddingStatusText, createEmbeddingPoller, formatMegabytes, formatSeconds } from './embedding.js';
+import { BankRows } from './bank-rows.js';
 
 export {
   AssistantsPage,
   AssistantsPicker,
   PersonaScreen,
   EmbeddingCard,
+  BankRows,
   embeddingStatusText,
   createEmbeddingPoller,
   formatMegabytes,

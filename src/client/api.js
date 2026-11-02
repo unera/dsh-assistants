@@ -78,3 +78,13 @@ export const downloadEmbeddingModel = () => request('/memory/embedding/download'
 
 /** Rebuild the vector index for pre-existing rows (returns a run id immediately). */
 export const reindexEmbedding = () => request('/memory/embedding/reindex', { method: 'POST' });
+
+/** Read-only keyset page of one search-only bank. */
+export const getBankRows = ({ bank, after = null, session = '', limit = 25 } = {}) => {
+  const params = new URLSearchParams();
+  params.set('bank', bank);
+  params.set('limit', String(limit));
+  if (after !== null && after !== undefined && after !== '') params.set('after', String(after));
+  if (session !== '') params.set('session', session);
+  return request(`/memory/rows?${params.toString()}`);
+};

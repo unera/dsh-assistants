@@ -578,3 +578,17 @@ test('memoryStats returns counts, never user or assistant lists', () => {
   assert.equal(JSON.stringify(stats).includes('a-1'), false);
   store.close();
 });
+
+test('listBankRows pages by keyset and clamps limit to 100', () => {
+  const store = createMemoryStore({ file: tempDb() });
+  for (let i = 1; i <= 105; i++) {
+    store.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-1', text: `строка ${i}` });
+  }
+  const page = store.listBankRows({ bank: 'mem', userId: 'u-1', limit: 999 });
+  assert.equal(page.rows.length, 100, 'limit is clamped to 100');
+  assert.equal(page.hasMore, true);
+  assert.equal(page.rows[0].id > page.rows[99].id, true, 'newest id first');
+  // Identity: another user sees nothing.
+  assert.equal(store.listBankRows({ bank: 'mem', userId: 'u-9', limit: 25 }).rows.length, 0);
+  store.close();
+});

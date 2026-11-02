@@ -917,3 +917,13 @@ test('a note can be written with no resolved user', async () => {
   assert.equal(note.userId, 'u-nouser', 'the writing user is not stored');
   dispose();
 });
+
+test('dsha_save render distinguishes saved from an unchanged dedupe', async () => {
+  const { tools, dispose } = harness();
+  const tool = tools.find((entry) => entry.name === 'dsha_save');
+  const saved = tool.output.render({}, { ok: true, bucket: 'about-user', deduped: false });
+  assert.equal(saved[0].text, 'saved (about-user)');
+  const dup = tool.output.render({}, { ok: true, bucket: 'about-user', deduped: true });
+  assert.equal(dup[0].text, 'already stored, unchanged (about-user)');
+  dispose();
+});

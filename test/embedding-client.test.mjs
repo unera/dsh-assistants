@@ -104,7 +104,12 @@ const en = {
   'embedding.vectorized': 'vectors',
   'embedding.db': 'db',
   'embedding.users': 'users',
-  'embedding.assistants': 'assistants'
+  'embedding.assistants': 'assistants',
+  'bank.memoryTitle': 'Shared memory',
+  'bank.notesTitle': "Assistant's memory",
+  'bank.memoryEmpty': 'empty — rows appear when the assistant writes long-term memory',
+  'bank.notesEmpty': 'empty — notes appear when the assistant writes to itself',
+  'bank.next': 'Next'
 };
 const t = (key) => en[key] ?? key;
 
@@ -272,4 +277,40 @@ test('the summary shows counts, renders zero for empty banks, and lists no users
   assert.ok(text.includes('Total: 3 (archived 1 · vectors 2 · db 1.0 MB)'));
   assert.ok(text.includes('Updated: about-user 2024-01-01T00:00:00Z · for-this-user unknown · memory unknown · assistant-notes unknown'));
   assert.doesNotMatch(text, /u-unera|a-kesha/, 'no individual user or assistant is listed');
+});
+
+test('the bank list renders rows, ttl, the empty line, and a next button that disappears', () => {
+  const { BankRows } = loadBundle();
+  hookSeq = [
+    [
+      { id: 2, text: 'запись два', ttlClass: 'long', createdAt: '2024-01-01T00:00:00Z' },
+      { id: 1, text: 'запись один', ttlClass: 'short', createdAt: '2024-01-02T00:00:00Z' }
+    ],
+    1,
+    true,
+    false,
+    null,
+    true
+  ];
+  hookIndex = 0;
+  const tree = BankRows({ t, bank: 'memory', session: 's1' });
+  const text = textContent(tree);
+  assert.ok(text.includes('Shared memory'), 'title renders');
+  assert.ok(text.includes('запись два'));
+  assert.ok(text.includes('long'));
+  const buttons = findRaw(tree, (n) => n.type === 'button');
+  assert.equal(buttons.length, 1, 'next button present when hasMore');
+  assert.ok(text.includes('Next'));
+
+  hookSeq = [[], null, false, false, null, true];
+  hookIndex = 0;
+  const empty = BankRows({ t, bank: 'memory', session: 's1' });
+  assert.ok(textContent(empty).includes('empty — rows appear when the assistant writes long-term memory'));
+  assert.equal(findRaw(empty, (n) => n.type === 'button').length, 0, 'no next button on an empty bank');
+
+  hookSeq = [[{ id: 1, text: 'одна', ttlClass: null, createdAt: '2024-01-01T00:00:00Z' }], 1, false, false, null, true];
+  hookIndex = 0;
+  const done = BankRows({ t, bank: 'assistant-notes', session: 's1' });
+  assert.equal(findRaw(done, (n) => n.type === 'button').length, 0, 'next button gone at the end');
+  assert.ok(textContent(done).includes("Assistant's memory"));
 });
