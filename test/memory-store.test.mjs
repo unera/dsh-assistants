@@ -465,3 +465,93 @@ test('auto ranks lexical first while hybrid ranks semantic first', async () => {
 
   store.close();
 });
+
+test('memory rows store ttl/session/seq/project, never dedupe, and name the bucket', async () => {
+  const store = createMemoryStore({ file: tempDb() });
+
+  const first = store.save({
+    bucket: 'mem', assistantId: 'a-1', userId: 'u-1',
+    text: 'обсуждали книгу из лекции', ttlClass: 'long', sessionId: 'session-1', seq: 3, project: '/home/dsh'
+  });
+  assert.equal(first.ok, true);
+  const dup = store.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-1', text: 'обсуждали книгу из лекции', ttlClass: 'medium' });
+  assert.equal(dup.ok, true);
+  assert.notEqual(dup.id, first.id, 'mem duplicates are expected and never deduped');
+
+  const row = store.get(first.id);
+  assert.equal(row.bucket, 'memory');
+  assert.equal(row.ttlClass, 'long');
+  assert.equal(row.sessionId, 'session-1');
+  assert.equal(row.seq, 3);
+  assert.equal(row.project, '/home/dsh');
+
+  const list = store.list({ userId: 'u-1', bucket: 'mem' });
+  assert.equal(list.length, 2);
+  assert.equal(list[0].ttlClass, 'medium', 'newest first, the duplicate carries its own ttl');
+
+  // A default ttl is applied when none is given.
+  const noTtl = store.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-1', text: 'ещё одна запись' });
+  assert.equal(store.get(noTtl.id).ttlClass, 'short');
+  store.close();
+});
+
+test('assistant-notes are owned by the assistant, never the pair, and clear the user', async () => {
+  const store = createMemoryStore({ file: tempDb() });
+  const note = store.save({ bucket: 'an', assistantId: 'a-1', userId: 'u-1', text: 'заметка себе про способ думать' });
+  assert.equal(note.ok, true);
+
+  // Reachable with any user of the same assistant.
+  assert.equal(store.list({ assistantId: 'a-1', userId: 'u-9', bucket: 'an' }).length, 1);
+  // Not reachable by another assistant.
+  assert.equal(store.list({ assistantId: 'a-2', userId: 'u-1', bucket: 'an' }).length, 0);
+  // The stored user id is not the owner: an assistant's note is not about a user.
+  assert.equal(store.get(note.id).userId, NO_USER);
+
+  const found = await store.search('заметка', { assistantId: 'a-1', userId: 'u-9', bucket: 'an' });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].bucket, 'assistant-notes');
+  store.close();
+});
+
+test('search without bucket finds all four and names each by public vocabulary', async () => {
+  const store = createMemoryStore({ file: tempDb() });
+  store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'уникальное слово первое' });
+  store.save({ bucket: 'ua', assistantId: 'a-1', userId: 'u-1', text: 'уникальное слово второе' });
+  store.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-1', text: 'уникальное слово третье' });
+  store.save({ bucket: 'an', assistantId: 'a-1', userId: 'u-1', text: 'уникальное слово четвёртое' });
+
+  const rows = await store.search('уникальное', { userId: 'u-1', assistantId: 'a-1' });
+  assert.deepEqual(rows.map((r) => r.bucket).sort(), ['about-user', 'assistant-notes', 'for-this-user', 'memory']);
+  store.close();
+});
+
+test('the bucket migration preserves old rows and opens the new buckets', async () => {
+  const file = tempDb();
+  // A database shaped like the previous version: the restrictive CHECK is baked in.
+  const raw = new DatabaseSync(file);
+  raw.exec(`
+    CREATE TABLE memory (id INTEGER PRIMARY KEY, bucket TEXT NOT NULL CHECK (bucket IN ('au','ua','common')),
+      assistant_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+      importance INTEGER NOT NULL DEFAULT 3, source TEXT, content_hash TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT);
+    CREATE VIRTUAL TABLE memory_fts USING fts5(title, body, content='memory', content_rowid='id', tokenize="unicode61 remove_diacritics 2");
+    CREATE TRIGGER memory_ai AFTER INSERT ON memory BEGIN INSERT INTO memory_fts(rowid, title, body) VALUES (new.id, new.title, new.body); END;
+    CREATE TRIGGER memory_ad AFTER DELETE ON memory BEGIN INSERT INTO memory_fts(memory_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body); END;
+    CREATE TABLE memory_vec (memory_id INTEGER NOT NULL REFERENCES memory(id) ON DELETE CASCADE, model TEXT NOT NULL, dim INTEGER NOT NULL, vec BLOB NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (memory_id, model));
+  `);
+  raw.prepare("INSERT INTO memory (id, bucket, assistant_id, user_id, kind, title, body, content_hash, created_at, updated_at) VALUES (1,'au','a-1','u-1','fact','старый факт','старый факт','h','2024-01-01','2024-01-01')").run();
+  raw.close();
+
+  const store = createMemoryStore({ file });
+  // The pre-existing au row is still there and still searchable.
+  assert.deepEqual((await store.search('старый', { userId: 'u-1' })).map((r) => r.body), ['старый факт']);
+  // The new buckets are now insertable.
+  const mem = store.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-1', text: 'новая память', ttlClass: 'short' });
+  assert.equal(mem.ok, true);
+  assert.deepEqual((await store.search('новая', { userId: 'u-1' })).map((r) => r.body), ['новая память']);
+  // Reopening is idempotent (the migration must not run twice or lose data).
+  store.close();
+  const reopened = createMemoryStore({ file });
+  assert.equal(reopened.list({ userId: 'u-1', bucket: 'au' }).length, 1);
+  assert.equal(reopened.list({ userId: 'u-1', bucket: 'mem' }).length, 1);
+  reopened.close();
+});

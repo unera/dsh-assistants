@@ -91,7 +91,10 @@ export function normalizeConfig(raw = {}, env = process.env) {
       : (typeof env.DSH_ASSISTANTS_EMBED_MODEL === 'string' && env.DSH_ASSISTANTS_EMBED_MODEL !== '' ? env.DSH_ASSISTANTS_EMBED_MODEL : null),
     embedCacheDir: typeof value.embedCacheDir === 'string' && value.embedCacheDir !== ''
       ? path.resolve(value.embedCacheDir)
-      : (typeof env.DSH_ASSISTANTS_EMBED_CACHE_DIR === 'string' && env.DSH_ASSISTANTS_EMBED_CACHE_DIR !== '' ? path.resolve(env.DSH_ASSISTANTS_EMBED_CACHE_DIR) : null)
+      : (typeof env.DSH_ASSISTANTS_EMBED_CACHE_DIR === 'string' && env.DSH_ASSISTANTS_EMBED_CACHE_DIR !== '' ? path.resolve(env.DSH_ASSISTANTS_EMBED_CACHE_DIR) : null),
+    // The two search-only banks (`memory`, `assistant-notes`). Off means the write
+    // targets are refused and their rule blocks never render; au/ua are unaffected.
+    memoryBanks: value.memoryBanks !== false && value.memoryBanks !== 'false' && env.DSH_ASSISTANTS_MEMORY_BANKS !== '0'
   };
 }
 
@@ -281,7 +284,8 @@ export function createPlugin(config = {}, deps = {}) {
         assistantId,
         userId,
         language: settings.promptLanguage,
-        limit: settings.promptLimit
+        limit: settings.promptLimit,
+        memoryBanks: settings.memoryBanks
       });
       // An unknown assistant (deleted mid-flight, bad id) is an empty prompt:
       // the host reports PERSONA_UNAVAILABLE instead of forking a user-only persona.
@@ -499,7 +503,8 @@ export function createPlugin(config = {}, deps = {}) {
       assistantId: resolved.assistant?.id ?? null,
       userId: resolved.user?.id ?? null,
       limit: settings.promptLimit,
-      language: settings.promptLanguage
+      language: settings.promptLanguage,
+      memoryBanks: settings.memoryBanks
     });
 
     lastRender.current = {
@@ -545,21 +550,52 @@ export function createPlugin(config = {}, deps = {}) {
   /** The (assistant, user) owner of a tool call; a missing identity is a fact, not NULL. */
   function ownerOf(agent) {
     const sessionId = sessionIdOf(agent);
-    if (sessionId === null) return { sessionId: null, assistantId: null, userId: null };
+    if (sessionId === null) return { sessionId: null, assistantId: null, userId: null, project: null, seq: null };
     const resolved = resolver.forSession(sessionId);
     return {
       sessionId,
       assistantId: resolved.assistant?.id ?? NO_ASSISTANT,
-      userId: resolved.user?.id ?? NO_USER
+      userId: resolved.user?.id ?? NO_USER,
+      project: projectOf(agent),
+      seq: seqOf(agent)
     };
   }
 
-  /** `bucket` argument: omitted/empty means au + ua; anything else must be a real bucket. */
+  // The Session object's exact field names for the working directory and the turn
+  // pointer vary between hosts, so each is read defensively and left null when the
+  // host does not expose it. `project`/`seq` are metadata on `memory` rows only.
+  const projectOf = (agent) => {
+    const candidates = [
+      agent?.session?.cwd,
+      agent?.session?.project,
+      agent?.session?.workdir,
+      agent?.session?.header?.cwd,
+      agent?.session?.header?.project
+    ];
+    for (const value of candidates) {
+      if (typeof value === 'string' && value.trim() !== '') return value.trim();
+    }
+    return null;
+  };
+  const seqOf = (agent) => {
+    const candidates = [
+      agent?.session?.seq,
+      agent?.session?.turn,
+      agent?.session?.header?.seq,
+      agent?.session?.header?.turn
+    ];
+    for (const value of candidates) {
+      if (typeof value === 'number' && Number.isFinite(value)) return Math.floor(value);
+      if (typeof value === 'string' && value.trim() !== '') return value.trim();
+    }
+    return null;
+  };
+
+  /** `bucket` argument: empty means all buckets; the old au/ua are deprecated aliases. */
   const bucketArgOf = (value) => {
     const text = typeof value === 'string' ? value.trim() : '';
     if (text === '') return null;
-    if (text === 'au' || text === 'ua') return text;
-    return undefined;
+    return memory.bucketKeyOf(text);
   };
 
   const limitArgOf = (value, fallback) => {
@@ -580,20 +616,27 @@ export function createPlugin(config = {}, deps = {}) {
     return {
       name: TOOL_NAME,
       description:
-        'Remember one durable fact for this assistant × user pair. ' +
+        'Remember one durable item. ' +
         'target=about-user (default) stores something about the person you talk to; ' +
-        'target=for-this-user stores how this person wants you to answer. ' +
-        'Never use it for facts about yourself — your own persona is edited by the human in settings. ' +
+        'target=for-this-user stores how this person wants you to answer; ' +
+        'target=memory stores a one- or two-sentence episode summary for later search (give ttl=long|medium|short); ' +
+        'target=assistant-notes stores your own note to your future self. ' +
+        'Never store facts about yourself in about-user/for-this-user — your own persona is edited by the human in settings. ' +
         'Subagents cannot write memory.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          text: { type: 'string', description: 'The fact, one line, no preamble' },
+          text: { type: 'string', description: 'The content, one line, no preamble' },
           target: {
             type: 'string',
             enum: [...memory.MEMORY_TARGETS],
-            description: 'about-user = about the person; for-this-user = how to answer this person'
+            description: 'about-user = about the person; for-this-user = how to answer this person; memory = a searchable episode summary; assistant-notes = your own note'
+          },
+          ttl: {
+            type: 'string',
+            enum: ['long', 'medium', 'short'],
+            description: 'How long the memory matters; only used with target=memory'
           }
         },
         required: ['text']
@@ -620,16 +663,31 @@ export function createPlugin(config = {}, deps = {}) {
         const owner = ownerOf(agent);
         if (owner.sessionId === null) return NO_SESSION;
         const kind = memory.kindOfTarget(args?.target);
-        if (kind === null) return { ok: false, error: 'target must be about-user or for-this-user' };
+        if (kind === null) return { ok: false, error: 'target must be about-user, for-this-user, memory or assistant-notes' };
+        // The two search-only banks are behind one flag; when off they are refused.
+        if ((kind === 'mem' || kind === 'an') && settings.memoryBanks !== true) {
+          return { ok: false, error: 'memory and assistant-notes are disabled on this host' };
+        }
+        // `memory` requires a ttl class; missing or invalid falls back to short.
+        const ttl = typeof args?.ttl === 'string' && ['long', 'medium', 'short'].includes(args.ttl.trim().toLowerCase())
+          ? args.ttl.trim().toLowerCase()
+          : null;
+        if (kind === 'mem' && ttl === null && typeof args?.ttl === 'string' && args.ttl.trim() !== '') {
+          return { ok: false, error: 'ttl must be long, medium or short' };
+        }
         const added = memoryStore.save({
           bucket: kind,
           assistantId: owner.assistantId,
           userId: owner.userId,
-          text: args?.text
+          text: args?.text,
+          ttlClass: kind === 'mem' ? (ttl ?? 'short') : null,
+          sessionId: kind === 'mem' ? owner.sessionId : null,
+          seq: kind === 'mem' ? owner.seq : null,
+          project: kind === 'mem' ? owner.project : null
         });
         if (added.ok !== true) return { ok: false, error: added.error ?? 'not saved' };
         resolver.invalidate(owner.sessionId);
-        return { ok: true, id: added.id, bucket: kind, deduped: added.deduped === true };
+        return { ok: true, id: added.id, bucket: memory.bucketNameOf(kind), deduped: added.deduped === true };
       }
     };
   }
@@ -643,8 +701,8 @@ export function createPlugin(config = {}, deps = {}) {
         'mode=keyword is lexical only and never uses the vector index; ' +
         'mode=vector is semantic first and falls back to keyword when no vector is available; ' +
         'mode=hybrid puts semantic matches first and fills the remaining slots with keyword matches. ' +
-        'Default scope: facts (au) plus this assistant\'s rules (ua) for the current user. ' +
-        'Use bucket=au for facts about the person only, bucket=ua for this pair\'s rules only.',
+        'Without bucket it searches all four: about-user, for-this-user, memory and assistant-notes. ' +
+        'Use bucket to narrow to one; every result says which bucket it came from.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -655,7 +713,11 @@ export function createPlugin(config = {}, deps = {}) {
             enum: ['auto', 'keyword', 'vector', 'hybrid'],
             description: 'auto = lexical first then semantic; keyword = lexical only; vector = semantic first with lexical fallback; hybrid = semantic first then lexical'
           },
-          bucket: { type: 'string', enum: ['au', 'ua'], description: 'Limit to one bucket' },
+          bucket: {
+            type: 'string',
+            enum: ['about-user', 'for-this-user', 'memory', 'assistant-notes', 'au', 'ua'],
+            description: 'Limit to one bucket; the full names are preferred'
+          },
           limit: { type: 'integer', description: 'Max rows (default 10)' }
         },
         required: ['query']
@@ -725,7 +787,7 @@ export function createPlugin(config = {}, deps = {}) {
         if (owner.sessionId === null) return NO_SESSION;
         const id = integerIdOf(args?.id);
         if (id === null) return { ok: false, error: 'id must be a positive integer' };
-        return memoryStore.update(id, String(args?.text ?? ''), { userId: owner.userId });
+        return memoryStore.update(id, String(args?.text ?? ''), { userId: owner.userId, assistantId: owner.assistantId });
       }
     };
   }
@@ -763,7 +825,7 @@ export function createPlugin(config = {}, deps = {}) {
         if (owner.sessionId === null) return NO_SESSION;
         const id = integerIdOf(args?.id);
         if (id === null) return { ok: false, error: 'id must be a positive integer' };
-        return memoryStore.forget(id, { userId: owner.userId });
+        return memoryStore.forget(id, { userId: owner.userId, assistantId: owner.assistantId });
       }
     };
   }
@@ -772,13 +834,17 @@ export function createPlugin(config = {}, deps = {}) {
     return {
       name: 'dsha_list',
       description:
-        'List this user\'s memory rows. Default: facts (au) plus this assistant\'s rules (ua). ' +
-        'Use bucket to narrow to one bucket.',
+        'List this user\'s memory rows. Without bucket it lists all four: about-user, for-this-user, memory and assistant-notes. ' +
+        'Use bucket to narrow to one.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          bucket: { type: 'string', enum: ['au', 'ua'], description: 'Limit to one bucket' },
+          bucket: {
+            type: 'string',
+            enum: ['about-user', 'for-this-user', 'memory', 'assistant-notes', 'au', 'ua'],
+            description: 'Limit to one bucket; the full names are preferred'
+          },
           limit: { type: 'integer', description: 'Max rows (default 50)' }
         }
       },

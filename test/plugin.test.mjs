@@ -5,7 +5,7 @@ import { createPlugin, SECTION_NAME } from '../index.mjs';
 import { createIdentityResolver } from '../lib/identity.mjs';
 import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
 
-function harness({ imTable = {}, state = stateWith(), autoInject = true, effectMode = 'immediate', declaredInjections = null } = {}) {
+function harness({ imTable = {}, state = stateWith(), autoInject = true, effectMode = 'immediate', declaredInjections = null, config = {} } = {}) {
   const { home, store, log } = storeWith(state);
   // Identity arrives as `dsh-im/session-pre-bind` events, not from a service, so
   // the fake IM table is replayed into the resolver exactly as the messenger would.
@@ -25,7 +25,7 @@ function harness({ imTable = {}, state = stateWith(), autoInject = true, effectM
       return preset === null ? { result: 'skipped' } : { result: 'applied' };
     }
   };
-  const plugin = createPlugin({ home }, { store, identity, permission, log });
+  const plugin = createPlugin({ home, ...config }, { store, identity, permission, log });
 
   const sections = [];
   const tools = [];
@@ -231,14 +231,14 @@ test('dsha_save writes the SQLite bucket and refuses subagents', async () => {
 
   const main = await tool.execute({ text: 'любит короткие ответы' }, { agent: agentOf('session-main') });
   assert.equal(main.ok, true);
-  assert.equal(main.bucket, 'au');
+  assert.equal(main.bucket, 'about-user');
   assert.equal(plugin.memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 1);
 
   const forUser = await tool.execute(
     { text: 'без списков', target: 'for-this-user' },
     { agent: agentOf('session-main') }
   );
-  assert.equal(forUser.bucket, 'ua');
+  assert.equal(forUser.bucket, 'for-this-user');
   assert.equal(plugin.memoryStore.list({ userId: 'u-unera', assistantId: 'a-kesha', bucket: 'ua' }).length, 1);
 
   const child = await tool.execute(
@@ -864,5 +864,40 @@ test('an unbind detaches only the conversation it names', () => {
     'im:telegram',
     'the session still knows a chat it is bound to'
   );
+  dispose();
+});
+
+test('dsha_save writes memory and assistant-notes with public bucket names', async () => {
+  const { tools, plugin, dispose } = harness();
+  const tool = tools.find((entry) => entry.name === 'dsha_save');
+
+  const mem = await tool.execute({ text: 'обсуждали книгу из лекции', target: 'memory', ttl: 'long' }, { agent: agentOf('session-main') });
+  assert.equal(mem.ok, true);
+  assert.equal(mem.bucket, 'memory');
+  assert.equal(plugin.memoryStore.get(mem.id).ttlClass, 'long');
+
+  const an = await tool.execute({ text: 'заметка себе про способ думать', target: 'assistant-notes' }, { agent: agentOf('session-main') });
+  assert.equal(an.ok, true);
+  assert.equal(an.bucket, 'assistant-notes');
+  const note = plugin.memoryStore.get(an.id);
+  assert.equal(note.assistantId, 'a-kesha');
+  assert.equal(note.userId, 'u-nouser', 'the note is assistant-scoped, not tied to a user');
+
+  dispose();
+});
+
+test('memory and assistant-notes targets are refused when the banks are off', async () => {
+  const { tools, plugin, dispose } = harness({ config: { memoryBanks: false } });
+  const tool = tools.find((entry) => entry.name === 'dsha_save');
+  const mem = await tool.execute({ text: 'x', target: 'memory' }, { agent: agentOf('session-main') });
+  assert.equal(mem.ok, false);
+  assert.match(mem.error, /disabled/);
+  const an = await tool.execute({ text: 'x', target: 'assistant-notes' }, { agent: agentOf('session-main') });
+  assert.equal(an.ok, false);
+  assert.match(an.error, /disabled/);
+  // au/ua keep working.
+  const fact = await tool.execute({ text: 'обычный факт', target: 'about-user' }, { agent: agentOf('session-main') });
+  assert.equal(fact.ok, true);
+  assert.equal(plugin.memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 1);
   dispose();
 });

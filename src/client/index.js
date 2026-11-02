@@ -20,14 +20,14 @@ import { DICTIONARIES, NS } from './locales.js';
 import { mountStyle } from './styles.js';
 import { safeMount as safeMountRaw, watchComposerSlot, watchSlotEntry } from './mounting.js';
 import { reportClient } from './api.js';
-import { EmbeddingCard, embeddingSummary, createEmbeddingPoller, formatMegabytes, formatSeconds } from './embedding.js';
+import { EmbeddingCard, embeddingStatusText, createEmbeddingPoller, formatMegabytes, formatSeconds } from './embedding.js';
 
 export {
   AssistantsPage,
   AssistantsPicker,
   PersonaScreen,
   EmbeddingCard,
-  embeddingSummary,
+  embeddingStatusText,
   createEmbeddingPoller,
   formatMegabytes,
   formatSeconds

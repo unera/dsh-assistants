@@ -102,3 +102,17 @@ test('this plugin registers exactly the dsha_* tools and none of mneme\'s memory
   }
   dispose?.();
 });
+
+test('no tool description leaks the internal bucket literals', () => {
+  const { definitions, dispose } = registeredDefinitions();
+  for (const definition of definitions) {
+    const texts = [definition.description];
+    for (const parameter of Object.values(definition.parameters?.properties ?? {})) {
+      if (typeof parameter?.description === 'string') texts.push(parameter.description);
+    }
+    for (const text of texts) {
+      assert.equal(/\b(au|ua)\b/.test(text ?? ''), false, `${definition.name} leaks a bucket literal`);
+    }
+  }
+  dispose?.();
+});

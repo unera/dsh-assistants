@@ -13,7 +13,7 @@ export const en = {
   'tabs.users': "Virtual users",
   'tabs.rulesAssistants': "Assistant assignment",
   'tabs.rulesUsers': "User assignment",
-  'tabs.embedding': "Vector search",
+  'tabs.embedding': "Accumulated memory",
   'tabs.scrollLeft': "Scroll tabs left",
   'tabs.scrollRight': "Scroll tabs right",
   'common.save': "Save",
@@ -149,6 +149,11 @@ export const en = {
   'embedding.reindexStarted': "reindex started",
   'embedding.alreadyDone': "already done",
   'embedding.alreadyRunning': "already running",
+  'embedding.legend': "State",
+  'embedding.status': "Status",
+  'embedding.statusDownloaded': "downloaded",
+  'embedding.statusNotDownloaded': "not downloaded — vector search off, keyword search still works",
+  'embedding.vectorsLabel': "Vectors",
   'embedding.download': "Download model",
   'embedding.reindex': "Reindex"
 };
@@ -159,7 +164,7 @@ export const ru = {
   'tabs.users': "Виртуальные пользователи",
   'tabs.rulesAssistants': "Назначение ассистентов",
   'tabs.rulesUsers': "Назначение пользователей",
-  'tabs.embedding': "Векторный поиск",
+  'tabs.embedding': "Накопленная память",
   'tabs.scrollLeft': "Прокрутить вкладки влево",
   'tabs.scrollRight': "Прокрутить вкладки вправо",
   'common.save': "Сохранить",
@@ -295,6 +300,11 @@ export const ru = {
   'embedding.reindexStarted': "переиндексация запущена",
   'embedding.alreadyDone': "уже выполнено",
   'embedding.alreadyRunning': "уже выполняется",
+  'embedding.legend': "Состояние",
+  'embedding.status': "Статус",
+  'embedding.statusDownloaded': "скачана",
+  'embedding.statusNotDownloaded': "не скачана — векторный поиск выключен, поиск по словам работает",
+  'embedding.vectorsLabel': "Векторов",
   'embedding.download': "Скачать модель",
   'embedding.reindex': "Переиндексировать"
 };
@@ -305,7 +315,7 @@ export const zh = {
   'tabs.users': "虚拟用户",
   'tabs.rulesAssistants': "助手分配",
   'tabs.rulesUsers': "用户分配",
-  'tabs.embedding': "向量搜索",
+  'tabs.embedding': "积累的记忆",
   'tabs.scrollLeft': "向左滚动标签",
   'tabs.scrollRight': "向右滚动标签",
   'common.save': "保存",
@@ -441,6 +451,11 @@ export const zh = {
   'embedding.reindexStarted': "重建索引已开始",
   'embedding.alreadyDone': "已完成",
   'embedding.alreadyRunning': "已在运行",
+  'embedding.legend': "状态",
+  'embedding.status': "状态",
+  'embedding.statusDownloaded': "已下载",
+  'embedding.statusNotDownloaded': "未下载 — 向量搜索关闭，关键词搜索仍可用",
+  'embedding.vectorsLabel': "向量",
   'embedding.download': "下载模型",
   'embedding.reindex': "重新索引"
 };

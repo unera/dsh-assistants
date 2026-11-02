@@ -77,24 +77,34 @@ The prompt the model sees is one section with four parts, each dropped when empt
 ```
 # who you are                             the assistant's own text
 # who you are talking to                  user prompt + facts
-# about the person you are talking to      memory au:<assistant>:<user>
-# additional information about you         memory ua:<user>:<assistant>
+# about the person you are talking to      memory about-user
+# additional information about you         memory for-this-user
 ```
 
-Memory is keyed by the **pair**, never by the bot: the bot is transport. There are
-two buckets and only two:
+Memory is keyed by the **pair**, never by the bot: the bot is transport. Four
+buckets, in the public vocabulary the tools and the prompt use (storage keys are
+short internally and never leak into prompts or tool descriptions):
 
-| key | meaning | written by |
-| --- | --- | --- |
-| `au:<assistant>:<user>` | what this assistant knows about this person | the model, via `dsha_save` |
-| `ua:<user>:<assistant>` | how this person wants this assistant to answer | the model, via `dsha_save` |
+| bucket | meaning | scope | written by |
+| --- | --- | --- | --- |
+| `about-user` | what this assistant knows about this person | the user | the model, via `dsha_save` |
+| `for-this-user` | how this person wants this assistant to answer | the pair | the model, via `dsha_save` |
+| `memory` | long-term searchable episode summaries | the user | the model, via `dsha_save target=memory` |
+| `assistant-notes` | the assistant's own notes to itself | the assistant | the model, via `dsha_save target=assistant-notes` |
 
-Each bucket also has a **summary** — `rau:<assistant>:<user>` for `au:`,
-`rua:<user>:<assistant>` for `ua:` — and the prompt prints the summary when it
-exists, falling back to the raw rows. A summary records the row count it was built
-from, so "stale" is a comparison. `POST /__as/summary` recomputes one through the
-host's `llm` service; without that service it answers `503 llm-unavailable` and the
-summary can be written by hand in the same field.
+`about-user` and `for-this-user` are injected into the prompt. `memory` and
+`assistant-notes` are search-only: they are never injected, and are read only via
+`dsha_search` (whose results name the bucket). The two search-only banks are behind
+one flag — `memoryBanks: false` (or `DSH_ASSISTANTS_MEMORY_BANKS=0`) disables the
+write targets and their prompt rule blocks. `dsha_search` without `bucket` searches
+all four.
+
+Each pair bucket also has a **summary** — `rau:<assistant>:<user>` for `about-user`,
+`rua:<user>:<assistant>` for `for-this-user` — and the prompt prints the summary
+when it exists, falling back to the raw rows. A summary records the row count it
+was built from, so "stale" is a comparison. `POST /__as/summary` recomputes one
+through the host's `llm` service; without that service it answers `503
+llm-unavailable` and the summary can be written by hand in the same field.
 
 Everything about the assistant itself or about the person in general is a persona
 field — a human edits it, the model does not.
@@ -166,8 +176,8 @@ happens lazily on first use, never at plugin boot and never on the memory write 
 
 When the model or the dependency is unavailable, search degrades to FTS exactly as
 before and memory writes stay fast and offline. The embedding admin surface lives in
-the settings card ("Vector search" tab): it shows whether the model is downloaded,
-the running download/reindex progress, and the vector count.
+the settings card ("Accumulated memory" tab): it shows whether the model is
+downloaded, the running download/reindex progress, and the vector count.
 
 ## HTTP
 
