@@ -147,6 +147,13 @@ export const CSS = `
 .da-button { border: 1px solid rgba(127,127,127,.4); border-radius: 8px; background: rgba(127,127,127,.12); color: inherit; cursor: pointer; padding: 6px 12px; }
 .da-button--ghost { border-color: transparent; background: transparent; padding: 2px 6px; }
 .da-button:disabled { cursor: default; opacity: .4; }
+/* Compact action inside the embedding card: small, never stretched to the row. */
+.da-button--compact { flex: 0 0 auto; font-size: 12px; line-height: 1.2; padding: 3px 9px; width: auto; white-space: nowrap; }
+/* The embedding card: a fieldset with three label|value rows. */
+.da-embedding { border: 0; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+.da-embedding legend { font-weight: 600; margin: 0 0 2px; padding: 0; }
+.da-embedding__row { align-items: center; display: grid; gap: 8px; grid-template-columns: auto 1fr auto; }
+.da-embedding__label { color: rgba(127,127,127,.9); white-space: nowrap; }
 /* The footer owns a row of its own: sticky at the bottom with an opaque backdrop,
    so the hint under the link field is never covered by the button. */
 .da-footer { align-items: center; background: var(--dsw-alias-bg-layer-1, inherit); border-top: 1px solid rgba(127,127,127,.2); display: flex; flex: 0 0 auto; justify-content: flex-end; margin-top: 4px; padding: 8px 0 2px; position: sticky; bottom: 0; z-index: 2; }

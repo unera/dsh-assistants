@@ -901,3 +901,19 @@ test('memory and assistant-notes targets are refused when the banks are off', as
   assert.equal(plugin.memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 1);
   dispose();
 });
+
+test('a note can be written with no resolved user', async () => {
+  const noUser = stateWith({
+    defaults: { assistant: 'a-kesha', user: null },
+    rules: { assistants: [{ assign: 'a-kesha' }], users: [] }
+  });
+  const { tools, plugin, dispose } = harness({ state: noUser });
+  const tool = tools.find((entry) => entry.name === 'dsha_save');
+  const an = await tool.execute({ text: 'заметка без пользователя', target: 'assistant-notes' }, { agent: agentOf('session-main') });
+  assert.equal(an.ok, true);
+  assert.equal(an.bucket, 'assistant-notes');
+  const note = plugin.memoryStore.get(an.id);
+  assert.equal(note.assistantId, 'a-kesha');
+  assert.equal(note.userId, 'u-nouser', 'the writing user is not stored');
+  dispose();
+});

@@ -74,9 +74,9 @@ export function createEmbeddingPoller({
 function row(label, value, extra = null, title = null) {
   return h(
     'div',
-    { className: 'da-embedding__row' },
-    h('span', { className: 'da-embedding__label' }, `${label}:`),
-    h('span', { className: 'da-embedding__value', title: title ?? undefined }, value),
+    { className: 'da-embedding__row', title: title ?? undefined },
+    h('span', { className: 'da-embedding__label' }, `${label}: `),
+    h('span', { className: 'da-embedding__value' }, value),
     extra
   );
 }
@@ -155,7 +155,7 @@ export function EmbeddingCard({ t }) {
             'button',
             {
               type: 'button',
-              className: 'da-button',
+              className: 'da-button da-button--compact',
               title: translate('embedding.download'),
               'aria-label': translate('embedding.download'),
               disabled: busy || running,
@@ -173,7 +173,7 @@ export function EmbeddingCard({ t }) {
             'button',
             {
               type: 'button',
-              className: 'da-button',
+              className: 'da-button da-button--compact',
               title: lastRunHint,
               'aria-label': translate('embedding.reindex'),
               disabled: busy || running,

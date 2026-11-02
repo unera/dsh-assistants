@@ -81,32 +81,33 @@ test('memory and assistant-notes rows are never injected into the rendered promp
   memoryStore.close();
 });
 
-test('the rule blocks appear only when enabled and the bank has rows', () => {
-  const renderWith = ({ memoryBanks, hasMem = false, hasAn = false }) => {
-    const memoryStore = createMemoryStore({ file: tempDb() });
-    if (hasMem) memoryStore.save({ bucket: 'mem', assistantId: 'a-1', userId: 'u-1', text: 'запись' });
-    if (hasAn) memoryStore.save({ bucket: 'an', assistantId: 'a-1', userId: 'u-1', text: 'заметка' });
-    const rendered = assistantsPrompt({
-      store: fakeStore(),
-      memoryStore,
-      assistantId: 'a-1',
-      userId: 'u-1',
+test('rule blocks are gated by identity, not by bank emptiness', () => {
+  const render = ({ assistant, user, memoryBanks = true }) =>
+    prompt.renderPrompt({
+      assistant,
+      user,
       language: 'ru',
-      memoryBanks
-    });
-    memoryStore.close();
-    return rendered.text;
-  };
+      memoryBanks,
+      sections: ['memoryBankRules', 'assistantNotesRules']
+    }).text;
 
-  const withBanks = renderWith({ memoryBanks: true, hasMem: true, hasAn: true });
-  assert.match(withBanks, /долговременная память/);
-  assert.match(withBanks, /# заметки/);
+  const both = render({ assistant: { id: 'a-1' }, user: { id: 'u-1' } });
+  assert.match(both, /долговременная память/);
+  assert.match(both, /# заметки/);
 
-  const empty = renderWith({ memoryBanks: true, hasMem: false, hasAn: false });
-  assert.doesNotMatch(empty, /долговременная память/);
-  assert.doesNotMatch(empty, /# заметки/);
+  const assistantOnly = render({ assistant: { id: 'a-1' }, user: null });
+  assert.doesNotMatch(assistantOnly, /долговременная память/);
+  assert.match(assistantOnly, /# заметки/);
 
-  const off = renderWith({ memoryBanks: false, hasMem: true, hasAn: true });
+  const userOnly = render({ assistant: null, user: { id: 'u-1' } });
+  assert.doesNotMatch(userOnly, /долговременная память/);
+  assert.doesNotMatch(userOnly, /# заметки/);
+
+  const neither = render({ assistant: null, user: null });
+  assert.doesNotMatch(neither, /долговременная память/);
+  assert.doesNotMatch(neither, /# заметки/);
+
+  const off = render({ assistant: { id: 'a-1' }, user: { id: 'u-1' }, memoryBanks: false });
   assert.doesNotMatch(off, /долговременная память/);
   assert.doesNotMatch(off, /# заметки/);
 });

@@ -149,14 +149,34 @@ test('the model hint and the reindex hint carry the facts', () => {
   }, null, null, null];
   hookIndex = 0;
   const tree = EmbeddingCard({ t });
-  const values = findRaw(tree, (n) => n.type === 'span' && n.props?.className === 'da-embedding__value');
-  assert.equal(values.length, 3);
-  assert.ok(String(values[0].props.title).includes('/home/.dsh/dsh-assistants/models'), 'model hint carries the cache dir');
-  assert.ok(String(values[0].props.title).includes('129.1 MB'), 'model hint carries the size');
-  assert.ok(String(values[0].props.title).includes('Dimension: 384'), 'model hint carries the dimension');
+  const rows = findRaw(tree, (n) => n.type === 'div' && n.props?.className === 'da-embedding__row');
+  assert.equal(rows.length, 3);
+  assert.ok(String(rows[0].props.title).includes('/home/.dsh/dsh-assistants/models'), 'model hint carries the cache dir');
+  assert.ok(String(rows[0].props.title).includes('129.1 MB'), 'model hint carries the size');
+  assert.ok(String(rows[0].props.title).includes('Dimension: 384'), 'model hint carries the dimension');
   const reindexButton = findRaw(tree, (n) => n.type === 'button' && n.props?.['aria-label'] === 'Reindex')[0];
   assert.ok(String(reindexButton.props.title).includes('Last run'), 'reindex hint carries last-run facts');
   assert.ok(String(reindexButton.props.title).includes('reindex, ok, 20 rows'));
+});
+
+test('the label and value strings carry a space after the colon', () => {
+  const { EmbeddingCard } = loadBundle();
+  hookSeq = [{ enabled: true, downloaded: true, model: 'Xenova/multilingual-e5-small', cacheDir: '/c', sizeBytes: 1048576, dimension: 384, indexed: 1, total: 1 }, null, null, null];
+  hookIndex = 0;
+  const text = textContent(EmbeddingCard({ t }));
+  assert.ok(text.includes('Model: Xenova/multilingual-e5-small'), 'space after the model colon');
+  assert.ok(text.includes('Status: downloaded'), 'space after the status colon');
+  assert.ok(text.includes('Vectors: 1 / 1'), 'space after the vectors colon');
+});
+
+test('the reindex hint says so when there is no last run, and buttons are compact', () => {
+  const { EmbeddingCard } = loadBundle();
+  hookSeq = [{ enabled: true, downloaded: true, model: 'X', cacheDir: '/c', indexed: 1, total: 1, lastRun: null }, null, null, null];
+  hookIndex = 0;
+  const tree = EmbeddingCard({ t });
+  const reindexButton = findRaw(tree, (n) => n.type === 'button' && n.props?.['aria-label'] === 'Reindex')[0];
+  assert.equal(reindexButton.props.title, 'Last run', 'the hint names the fact instead of being empty');
+  assert.ok(String(reindexButton.props.className).includes('da-button--compact'), 'compact class is applied');
 });
 
 test('an error is surfaced inside the fieldset', () => {
