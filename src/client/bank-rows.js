@@ -66,9 +66,13 @@ export function BankRows({ t, bank, user = '', assistant = '' }) {
       h(
         'div',
         { className: 'da-bank-row', title: row.text },
-        h('span', { className: 'da-bank-row__time' }, localTime(row.createdAt)),
-        row.ttlClass ? h('span', { className: 'da-bank-row__ttl' }, row.ttlClass) : null,
-        h('span', { className: 'da-bank-row__text' }, row.text)
+        h(
+          'div',
+          { className: 'da-bank-row__meta' },
+          h('span', { className: 'da-bank-row__time' }, localTime(row.createdAt)),
+          row.ttlClass ? h('span', { className: 'da-bank-row__ttl' }, row.ttlClass) : null
+        ),
+        h('div', { className: 'da-bank-row__body' }, row.text)
       )
     ),
     hasMore

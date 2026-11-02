@@ -321,3 +321,39 @@ test('an empty selection shows the explanatory line instead of an error', () => 
   assert.ok(textContent(tree).includes('empty — rows appear when the assistant writes long-term memory'));
   assert.equal(findRaw(tree, (n) => n.type === 'button').length, 0);
 });
+
+test('a bank row separates meta and body, badges the ttl, and divides rows', () => {
+  const { BankRows } = loadBundle();
+  hookSeq = [
+    [
+      { id: 2, text: 'запись два', ttlClass: 'long', createdAt: '2024-01-01T00:00:00Z' },
+      { id: 1, text: 'запись один', ttlClass: null, createdAt: '2024-01-02T00:00:00Z' }
+    ],
+    1,
+    false,
+    false,
+    null,
+    true
+  ];
+  hookIndex = 0;
+  const tree = BankRows({ t, bank: 'memory', user: 'u-1' });
+
+  const rows = findRaw(tree, (n) => n.type === 'div' && n.props?.className === 'da-bank-row');
+  assert.equal(rows.length, 2);
+  const metas = findRaw(tree, (n) => n.type === 'div' && n.props?.className === 'da-bank-row__meta');
+  const bodies = findRaw(tree, (n) => n.type === 'div' && n.props?.className === 'da-bank-row__body');
+  assert.equal(metas.length, 2, 'meta is its own block per row');
+  assert.equal(bodies.length, 2, 'body is its own block per row');
+  assert.notEqual(metas[0].props.className, bodies[0].props.className, 'body class differs from meta class');
+
+  const ttls = findRaw(tree, (n) => n.type === 'span' && n.props?.className === 'da-bank-row__ttl');
+  assert.equal(ttls.length, 1, 'ttl is its own badge only where present');
+  assert.equal(ttls[0].children[0], 'long');
+  const times = findRaw(tree, (n) => n.type === 'span' && n.props?.className === 'da-bank-row__time');
+  assert.equal(times.length, 2, 'the timestamp is its own element');
+  assert.notEqual(times[0].props.className, ttls[0].props.className, 'time and ttl are separate elements');
+
+  // The divider is CSS: a rule between rows, none after the last.
+  assert.ok(code.includes('border-bottom: 1px solid rgba(127,127,127,.2)'), 'a divider rule exists between rows');
+  assert.ok(code.includes('.da-bank-row:last-of-type') && code.includes('border-bottom: 0'), 'no divider after the last row');
+});
