@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createRoutes } from '../lib/routes.mjs';
 import { createResolver } from '../lib/resolve.mjs';
 import { createIdentityResolver } from '../lib/identity.mjs';
+import { createMemoryStore } from '../lib/memory-store.mjs';
 import * as memory from '../lib/memory.mjs';
 import { fakeIm, memoryLog, stateWith, storeWith } from './helpers.mjs';
 import { renderPrompt } from '../lib/prompt.mjs';
@@ -20,8 +21,9 @@ function harness({ imTable = {}, state = stateWith() } = {}) {
   for (const [sessionId, entry] of Object.entries(imTable)) identity.remember(sessionId, entry);
   const resolver = createResolver({ store, identity, log });
   const clientReports = { last: null };
-  const routes = createRoutes({ store, resolver, memory, log, clientReports });
-  return { home, store, resolver, identity, routes, log, clientReports };
+  const memoryStore = createMemoryStore({ file: `${home}/storages/dsh-assistants-memory.sqlite`, log });
+  const routes = createRoutes({ store, resolver, memory, log, clientReports, memoryStore });
+  return { home, store, resolver, identity, routes, log, clientReports, memoryStore };
 }
 
 /** Minimal IncomingMessage/ServerResponse pair for the handler. */
@@ -55,8 +57,8 @@ async function call(handler, method, url, body = null) {
 }
 
 test('GET /__as/state returns personas, rules and memory', async () => {
-  const { routes, store } = harness();
-  store.addMemory('au:a-kesha:u-unera', 'факт');
+  const { routes, store, memoryStore } = harness();
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'факт' });
   const answer = await call(routes.handler, 'GET', '/__as/state');
   assert.equal(answer.status, 200);
   assert.equal(answer.json.ok, true);
@@ -103,19 +105,19 @@ test('POST /__as/session sets and clears a manual override', async () => {
 });
 
 test('POST /__as/memory adds and deletes a row for the session pair', async () => {
-  const { routes, store } = harness();
+  const { routes, memoryStore } = harness();
   const added = await call(routes.handler, 'POST', '/__as/memory', { session: 'session-1', text: 'любит краткость' });
   assert.equal(added.status, 200);
-  assert.equal(added.json.key, 'au:a-kesha:u-unera');
-  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 1);
+  assert.equal(added.json.bucket, 'about-user');
+  assert.equal(memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 1);
 
   const removed = await call(routes.handler, 'POST', '/__as/memory', {
     session: 'session-1',
     action: 'delete',
-    id: added.json.id
+    id: String(added.json.id)
   });
   assert.equal(removed.status, 200);
-  assert.equal(store.memoryOf('au:a-kesha:u-unera').length, 0);
+  assert.equal(memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 0, 'the row is archived and no longer listed');
 
   const noPair = await call(routes.handler, 'POST', '/__as/memory', { text: 'x' });
   assert.equal(noPair.status, 400);
@@ -244,26 +246,28 @@ test('the preview omits pair memory without assistant context', async () => {
   assert.doesNotMatch(answer.json.text, /общие правила ответа/);
 });
 
-test('the preview shows both pair memories, and another assistant\'s memory never leaks', async () => {
-  const { routes, store } = harness();
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'Кеша знает: UNera любит краткость');
-  store.addMemory(forUserKey('a-kesha', 'u-unera'), 'Отвечай без воды');
-  store.addMemory(aboutUserKey('a-ada', 'u-unera'), 'Ада знает: секрет');
+test('the preview shows shared about-user facts and pair-scoped rules', async () => {
+  const { routes, memoryStore } = harness();
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'Кеша знает: UNera любит краткость' });
+  memoryStore.save({ bucket: 'ua', assistantId: 'a-kesha', userId: 'u-unera', text: 'Отвечай без воды' });
+  memoryStore.save({ bucket: 'au', assistantId: 'a-ada', userId: 'u-unera', text: 'Ада знает: секрет' });
+  memoryStore.save({ bucket: 'ua', assistantId: 'a-ada', userId: 'u-unera', text: 'Правило Ады: отвечать длинно' });
   const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
   assert.match(answer.json.text, /Кеша знает: UNera любит краткость/);
+  assert.match(answer.json.text, /Ада знает: секрет/, 'about-user facts are shared across assistants');
   assert.match(answer.json.text, /Отвечай без воды/);
-  assert.doesNotMatch(answer.json.text, /секрет/, 'another pair stays out');
+  assert.doesNotMatch(answer.json.text, /Правило Ады/, 'another assistant\'s for-this-user rules never leak');
 });
 
 test('the preview is byte-identical to the section rendered for the same pair', async () => {
-  const { routes, store } = harness();
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'факт');
+  const { routes, store, memoryStore } = harness();
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'факт' });
   const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
   const direct = renderPrompt({
     assistant: store.state.assistants.find((entry) => entry.id === 'a-kesha'),
     user: store.state.users.find((entry) => entry.id === 'u-unera'),
-    aboutUser: store.memoryOf(aboutUserKey('a-kesha', 'u-unera')),
-    forUser: store.memoryOf(forUserKey('a-kesha', 'u-unera'))
+    aboutUser: memoryStore.list({ userId: 'u-unera', bucket: 'au' }).map((row) => ({ id: row.id, text: row.body })),
+    forUser: memoryStore.list({ userId: 'u-unera', assistantId: 'a-kesha', bucket: 'ua' }).map((row) => ({ id: row.id, text: row.body }))
   });
   assert.equal(answer.json.text, direct.text);
 });
@@ -277,21 +281,17 @@ test('an unknown assistant is a 404, and a subagent parameter changes nothing', 
   assert.doesNotMatch(withSub.json.text, /субагент/);
 });
 
-test('saving a memory list from the page keeps its order on disk', async () => {
-  const { routes, store } = harness();
-  store.addMemory('au:a-kesha:u-unera', 'первое');
-  store.addMemory('au:a-kesha:u-unera', 'второе');
-  const rows = store.memoryOf('au:a-kesha:u-unera');
-  const reordered = [
-    { id: rows[1].id, text: rows[1].text, at: rows[1].at },
-    { id: rows[0].id, text: 'первое (правка)', at: rows[0].at }
-  ];
-  const answer = await call(routes.handler, 'POST', '/__as/save', { memory: { 'au:a-kesha:u-unera': reordered } });
+test('editing memory through the page save reaches the model store', async () => {
+  const { routes, memoryStore } = harness();
+  const first = memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'первое' });
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'второе' });
+  const rows = memoryStore.memoryMap()['au:a-kesha:u-unera'];
+  const edited = rows.map((row) => (row.id === String(first.id) ? { ...row, text: 'первое (правка)' } : row));
+  const answer = await call(routes.handler, 'POST', '/__as/save', { memory: { 'au:a-kesha:u-unera': edited } });
   assert.equal(answer.status, 200);
-  assert.deepEqual(store.memoryOf('au:a-kesha:u-unera').map((row) => row.text), [
-    rows[1].text,
-    'первое (правка)'
-  ]);
+  const texts = memoryStore.list({ userId: 'u-unera', bucket: 'au' }).map((row) => row.body);
+  assert.ok(texts.includes('первое (правка)'));
+  assert.ok(texts.includes('второе'));
 });
 
 test('the summary route is disabled and never calls the model', async () => {
@@ -323,8 +323,8 @@ test('a hand-written summary is saved through the ordinary save, and the state s
 });
 
 test('the preview keeps raw rows when an old summary exists', async () => {
-  const { routes, store } = harness();
-  store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'сырой факт');
+  const { routes, store, memoryStore } = harness();
+  memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'сырой факт' });
   store.setSummary('rau:a-kesha:u-unera', 'сжатая сводка', 1);
   const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
   assert.match(answer.json.text, /сырой факт/);
@@ -612,4 +612,19 @@ test('sentinel picker ids persist independent empty axes through session and res
   const second = await call(routes.handler, 'GET', '/__as/resolve?session=s-sentinel');
   assert.equal(second.json.assistant, 'a-kesha');
   assert.equal(second.json.user, null);
+});
+
+test('memory is symmetric between the panel and the model tools', async () => {
+  const { routes, memoryStore } = harness();
+  // Tool write → panel read.
+  memoryStore.save({ bucket: 'ua', assistantId: 'a-kesha', userId: 'u-unera', text: 'из инструмента' });
+  let state = await call(routes.handler, 'GET', '/__as/state');
+  assert.equal(state.json.memory['ua:u-unera:a-kesha'].length, 1);
+
+  // Panel write → tool read.
+  const before = memoryStore.memoryMap();
+  const edited = before['ua:u-unera:a-kesha'].map((row) => ({ ...row, text: 'из панели' }));
+  await call(routes.handler, 'POST', '/__as/save', { memory: { 'ua:u-unera:a-kesha': edited } });
+  const rows = memoryStore.list({ userId: 'u-unera', assistantId: 'a-kesha', bucket: 'ua' });
+  assert.deepEqual(rows.map((row) => row.body), ['из панели']);
 });

@@ -190,7 +190,15 @@ test('reindex is idempotent once the backfill has completed', async () => {
   }
   assert.equal(memoryStore.vectorInfo().indexed, 1);
 
+  // An explicit reindex ignores the backfill marker and runs again.
   const second = await call(routes.handler, 'POST', '/__as/memory/embedding/reindex', {});
   assert.equal(second.status, 202);
-  assert.equal(second.json.alreadyDone, true);
+  assert.equal(second.json.alreadyRunning, false);
+  assert.ok(second.json.runId > 0, 'an explicit reindex always starts a run');
+  for (let i = 0; i < 100; i++) {
+    const run = memoryStore.lastVectorRun();
+    if (run !== null && run.status !== 'running') break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(memoryStore.vectorInfo().indexed, 1, 'the second reindex indexes nothing new');
 });

@@ -592,3 +592,84 @@ test('listBankRows pages by keyset and clamps limit to 100', () => {
   assert.equal(store.listBankRows({ bank: 'mem', userId: 'u-9', limit: 25 }).rows.length, 0);
   store.close();
 });
+
+test('a corrupted vector is skipped, not a crash', async () => {
+  const file = tempDb();
+  const store = createMemoryStore({ file, embedder: fakeEmbedder({ fallback: hashVector }) });
+  const { id } = store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'точное слово' });
+  await store.flushVectors();
+
+  const raw = new DatabaseSync(file);
+  raw.prepare('UPDATE memory_vec SET vec = ? WHERE memory_id = ?').run(Buffer.from([1, 2, 3]), id);
+  raw.close();
+
+  const rows = await store.search('точное', { userId: 'u-1', mode: 'vector' });
+  assert.equal(rows.length, 1, 'the corrupted row is skipped and search degrades to lexical');
+  assert.equal(rows[0].body, 'точное слово');
+  store.close();
+});
+
+test('the backfill marker is not set when any row was skipped', async () => {
+  const file = tempDb();
+  const seed = createMemoryStore({ file });
+  seed.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'проиндексируется' });
+  seed.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'пропустится' });
+  seed.close();
+
+  const store = createMemoryStore({
+    file,
+    embedder: {
+      modelKey: 'test/partial',
+      async embedSingle(text) {
+        const value = String(text);
+        if (value === 'probe' || value === 'проиндексируется') return Float32Array.from([1, 0, 0, 0]);
+        return null;
+      }
+    }
+  });
+  const first = await store.backfillVectors({ batch: 1 });
+  assert.equal(first.indexed, 1);
+  assert.equal(first.skipped, 1);
+  assert.equal(store.vectorInfo().indexed, 1);
+  // The marker must not be set, so a later backfill tries again.
+  const second = await store.backfillVectors({ batch: 1 });
+  assert.equal(second.alreadyDone, false);
+  assert.equal(second.skipped, 1);
+  store.close();
+});
+
+test('assistant notes cannot be updated or forgotten', () => {
+  const store = createMemoryStore({ file: tempDb() });
+  const note = store.save({ bucket: 'an', assistantId: 'a-1', userId: 'u-1', text: 'заметка' });
+  assert.equal(store.update(note.id, 'изменённая', { assistantId: 'a-1', userId: 'u-1' }).ok, false);
+  assert.equal(store.forget(note.id, { assistantId: 'a-1', userId: 'u-1' }).ok, false);
+  assert.equal(store.get(note.id).body, 'заметка');
+  assert.equal(store.get(note.id).archivedAt, null);
+  store.close();
+});
+
+test('updating an archived row keeps it archived', () => {
+  const store = createMemoryStore({ file: tempDb() });
+  const { id } = store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'забыть' });
+  store.forget(id, { userId: 'u-1' });
+  assert.notEqual(store.get(id).archivedAt, null);
+  store.update(id, 'новое', { userId: 'u-1' });
+  assert.notEqual(store.get(id).archivedAt, null, 'the row stays archived after update');
+  store.close();
+});
+
+test('vectorInfo and memoryStats count only live rows', async () => {
+  const store = createMemoryStore({ file: tempDb(), embedder: fakeEmbedder({ fallback: hashVector }) });
+  const { id } = store.save({ bucket: 'au', assistantId: 'a-1', userId: 'u-1', text: 'живой факт' });
+  await store.flushVectors();
+  store.forget(id, { userId: 'u-1' });
+
+  const info = store.vectorInfo();
+  assert.equal(info.total, 0);
+  assert.equal(info.indexed, 0, 'indexed never exceeds total');
+  const stats = store.memoryStats();
+  assert.equal(stats.rows['about-user'], 0);
+  assert.equal(stats.total, 0);
+  assert.equal(stats.archived, 1);
+  store.close();
+});

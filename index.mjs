@@ -668,7 +668,7 @@ export function createPlugin(config = {}, deps = {}) {
         if ((kind === 'mem' || kind === 'an') && settings.memoryBanks !== true) {
           return { ok: false, error: 'memory and assistant-notes are disabled on this host' };
         }
-        // `memory` requires a ttl class; missing or invalid falls back to short.
+        // `memory` requires a ttl class; missing or invalid falls back to long.
         const ttl = typeof args?.ttl === 'string' && ['long', 'medium', 'short'].includes(args.ttl.trim().toLowerCase())
           ? args.ttl.trim().toLowerCase()
           : null;
