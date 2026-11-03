@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createRoutes } from '../lib/routes.mjs';
+import { createRoutes, registerRoutes } from '../lib/routes.mjs';
 import { createResolver } from '../lib/resolve.mjs';
 import { createIdentityResolver } from '../lib/identity.mjs';
 import { createMemoryStore } from '../lib/memory-store.mjs';
@@ -26,40 +26,63 @@ function harness({ imTable = {}, state = stateWith() } = {}) {
   return { home, store, resolver, identity, routes, log, clientReports, memoryStore };
 }
 
-/** Minimal IncomingMessage/ServerResponse pair for the handler. */
-async function call(handler, method, url, body = null) {
-  const chunks = body === null ? [] : [Buffer.from(JSON.stringify(body))];
-  const request = {
-    method,
-    url,
-    async *[Symbol.asyncIterator]() {
-      for (const chunk of chunks) yield chunk;
-    }
-  };
-  const captured = { status: 0, headers: null, body: '' };
-  const response = {
-    writeHead(status, headers) {
-      captured.status = status;
-      captured.headers = headers;
-    },
-    end(text) {
-      captured.body = text;
-    }
-  };
-  await handler(request, response);
-  let parsed = null;
-  try {
-    parsed = JSON.parse(captured.body);
-  } catch {
-    parsed = null;
-  }
-  return { ...captured, json: parsed };
+/** Drive one operation directly, the way `registerRoutes` would. */
+async function call(routes, path, body = null) {
+  const operation = {
+    '/api/assistants/state': () => routes.state(),
+    '/api/assistants/diag': () => routes.diag(body ?? {}),
+    '/api/assistants/client-report': () => routes.clientReport(body ?? {}),
+    '/api/assistants/preview': () => routes.preview(body ?? {}),
+    '/api/assistants/summary': () => routes.summary(),
+    '/api/assistants/prompt': () => routes.prompt(body ?? {}),
+    '/api/assistants/resolve': () => routes.resolve(body ?? {}),
+    '/api/assistants/session-info': () => routes.sessionInfo(body ?? {}),
+    '/api/assistants/bots': () => routes.bots(),
+    '/api/assistants/save': () => routes.save(body ?? {}),
+    '/api/assistants/session': () => routes.session(body ?? {}),
+    '/api/assistants/memory': () => routes.memory(body ?? {}),
+    '/api/assistants/memory/embedding': () => routes.embedding(),
+    '/api/assistants/memory/embedding/download': () => routes.embeddingDownload(),
+    '/api/assistants/memory/embedding/reindex': () => routes.embeddingReindex(body ?? {}),
+    '/api/assistants/memory/rows': () => routes.memoryRows(body ?? {})
+  }[path];
+  if (operation === undefined) return { status: 404, json: { ok: false, error: `no route for ${path}` } };
+  const { status, body: result } = await operation();
+  return { status, json: result };
 }
 
-test('GET /__as/state returns personas, rules and memory', async () => {
+/** A fake connection that records what `registerRoutes` mounted and can drive it. */
+function fakeConnection() {
+  const record = [];
+  const connection = {
+    fetch: {
+      register(definition) {
+        record.push(definition);
+        return () => {};
+      }
+    }
+  };
+  return { connection, record };
+}
+
+async function callApi(record, path, body = null) {
+  const route = record.find((entry) => entry.path === path);
+  if (route === undefined) throw new Error(`no route ${path}`);
+  const verb = body === null ? 'GET' : 'POST';
+  const request = new Request(`https://dsh.example${path}`, {
+    method: verb,
+    headers: { 'content-type': 'application/json' },
+    body: verb === 'POST' ? JSON.stringify(body ?? {}) : undefined
+  });
+  const response = await route.fetch(request);
+  const text = await response.text();
+  return { status: response.status, body: text === '' ? undefined : JSON.parse(text) };
+}
+
+test('GET state returns personas, rules and memory', async () => {
   const { routes, store, memoryStore } = harness();
   memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'факт' });
-  const answer = await call(routes.handler, 'GET', '/__as/state');
+  const answer = await call(routes, '/api/assistants/state');
   assert.equal(answer.status, 200);
   assert.equal(answer.json.ok, true);
   assert.equal(answer.json.assistants.length, 2);
@@ -68,9 +91,9 @@ test('GET /__as/state returns personas, rules and memory', async () => {
   assert.equal(answer.json.defaults.assistant, 'a-kesha');
 });
 
-test('POST /__as/save applies personas and rules and reports problems', async () => {
+test('save applies personas and rules and reports problems', async () => {
   const { routes, store, resolver } = harness();
-  const answer = await call(routes.handler, 'POST', '/__as/save', {
+  const answer = await call(routes, '/api/assistants/save', {
     assistants: [{ id: 'a-go', name: 'Гоша', prompt: 'Ты Гоша.' }],
     defaults: { assistant: 'a-go', user: 'u-unera' }
   });
@@ -81,37 +104,37 @@ test('POST /__as/save applies personas and rules and reports problems', async ()
   assert.equal(resolved.assistant.id, 'a-go');
 });
 
-test('POST /__as/save rejects an empty body and a bad persona does not crash the route', async () => {
+test('save rejects an empty body and a bad persona does not crash the route', async () => {
   const { routes, store } = harness();
-  const empty = await call(routes.handler, 'POST', '/__as/save', {});
+  const empty = await call(routes, '/api/assistants/save', {});
   assert.equal(empty.status, 400);
-  const bad = await call(routes.handler, 'POST', '/__as/save', { assistants: [{ id: 'bad id!' }] });
+  const bad = await call(routes, '/api/assistants/save', { assistants: [{ id: 'bad id!' }] });
   assert.equal(bad.status, 200);
   assert.equal(store.state.assistants.length, 0, 'the bad persona was skipped');
   assert.match(bad.json.problems.join('; '), /is not a valid id/);
 });
 
-test('POST /__as/session sets and clears a manual override', async () => {
+test('session sets and clears a manual override', async () => {
   const { routes, store, resolver } = harness();
-  const set = await call(routes.handler, 'POST', '/__as/session', { session: 'session-1', assistant: 'a-ada' });
+  const set = await call(routes, '/api/assistants/session', { session: 'session-1', assistant: 'a-ada' });
   assert.equal(set.status, 200);
   assert.deepEqual(store.state.sessions['session-1'], { assistant: 'a-ada', source: 'manual' });
   assert.equal(resolver.forSession('session-1').assistant.id, 'a-ada');
-  const cleared = await call(routes.handler, 'POST', '/__as/session', { session: 'session-1', assistant: null });
+  const cleared = await call(routes, '/api/assistants/session', { session: 'session-1', assistant: null });
   assert.equal(cleared.status, 200);
   assert.equal(store.state.sessions['session-1'], undefined);
-  const missing = await call(routes.handler, 'POST', '/__as/session', {});
+  const missing = await call(routes, '/api/assistants/session', {});
   assert.equal(missing.status, 400);
 });
 
-test('POST /__as/memory adds and deletes a row for the session pair', async () => {
+test('memory adds and deletes a row for the session pair', async () => {
   const { routes, memoryStore } = harness();
-  const added = await call(routes.handler, 'POST', '/__as/memory', { session: 'session-1', text: 'любит краткость' });
+  const added = await call(routes, '/api/assistants/memory', { session: 'session-1', text: 'любит краткость' });
   assert.equal(added.status, 200);
   assert.equal(added.json.bucket, 'about-user');
   assert.equal(memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 1);
 
-  const removed = await call(routes.handler, 'POST', '/__as/memory', {
+  const removed = await call(routes, '/api/assistants/memory', {
     session: 'session-1',
     action: 'delete',
     id: String(added.json.id)
@@ -119,17 +142,17 @@ test('POST /__as/memory adds and deletes a row for the session pair', async () =
   assert.equal(removed.status, 200);
   assert.equal(memoryStore.list({ userId: 'u-unera', bucket: 'au' }).length, 0, 'the row is archived and no longer listed');
 
-  const noPair = await call(routes.handler, 'POST', '/__as/memory', { text: 'x' });
+  const noPair = await call(routes, '/api/assistants/memory', { text: 'x' });
   assert.equal(noPair.status, 400);
 });
 
-test('GET /__as/diag explains one session', async () => {
+test('diag explains one session', async () => {
   const { routes } = harness({
     imTable: {
       'session-im': { channel: 'dsh-telegram', botId: 'bot-1', conversationKey: 'group:-1:64', senderId: '777' }
     }
   });
-  const answer = await call(routes.handler, 'GET', '/__as/diag?session=session-im');
+  const answer = await call(routes, '/api/assistants/diag', { session: 'session-im' });
   assert.equal(answer.status, 200);
   assert.equal(answer.json.session.transport, 'im:telegram');
   assert.equal(answer.json.session.assistant.id, 'a-kesha');
@@ -139,25 +162,18 @@ test('GET /__as/diag explains one session', async () => {
   assert.equal(answer.json.session.userRule.ruleIndex, 1);
 });
 
-test('an unknown route is a 404 with a readable message', async () => {
-  const { routes } = harness();
-  const answer = await call(routes.handler, 'GET', '/__as/nope');
-  assert.equal(answer.status, 404);
-  assert.match(answer.json.error, /no route/);
-});
-
-test('POST /__as/client-report is logged and shows up in diag', async () => {
+test('client-report is logged and shows up in diag', async () => {
   const { routes, log } = harness();
   const report = {
     ok: false,
     mounted: ['settings.section'],
     failed: [{ slot: 'sidebar.panellist', message: 'not mounted on this host' }]
   };
-  const answer = await call(routes.handler, 'POST', '/__as/client-report', report);
+  const answer = await call(routes, '/api/assistants/client-report', report);
   assert.equal(answer.status, 200);
   assert.equal(answer.json.ok, true);
 
-  const diag = await call(routes.handler, 'GET', '/__as/diag');
+  const diag = await call(routes, '/api/assistants/diag');
   assert.equal(diag.json.client.ok, false);
   assert.deepEqual(diag.json.client.mounted, ['settings.section']);
   assert.equal(diag.json.client.failed[0].slot, 'sidebar.panellist');
@@ -166,13 +182,13 @@ test('POST /__as/client-report is logged and shows up in diag', async () => {
 
 test('the client report keeps the real error kind and the context keys', async () => {
   const { routes } = harness();
-  await call(routes.handler, 'POST', '/__as/client-report', {
+  await call(routes, '/api/assistants/client-report', {
     ok: false,
     mounted: ['settings.section'],
     failed: [{ slot: 'styles', kind: 'error', message: 'effect is not a function', stack: 'at apply' }],
     context: ['effect', 'slots', 'locale']
   });
-  const diag = await call(routes.handler, 'GET', '/__as/diag');
+  const diag = await call(routes, '/api/assistants/diag');
   const failed = diag.json.client.failed[0];
   assert.equal(failed.kind, 'error');
   assert.equal(failed.message, 'effect is not a function');
@@ -180,7 +196,7 @@ test('the client report keeps the real error kind and the context keys', async (
   assert.deepEqual(diag.json.client.context, ['effect', 'slots', 'locale']);
 });
 
-test('the state route carries the bot list, like /__as/bots does', async () => {
+test('the state route carries the bot list, like the bots route does', async () => {
   const { home, store } = storeWith(stateWith());
   const identity = createIdentityResolver({ home, log: memoryLog(), dshIm: fakeIm({}) });
   const resolver = createResolver({ store, identity, log: memoryLog() });
@@ -201,22 +217,18 @@ test('the state route carries the bot list, like /__as/bots does', async () => {
     bots: () => botDirectory
   });
 
-  const state = await call(routes.handler, 'GET', '/__as/state');
+  const state = await call(routes, '/api/assistants/state');
   assert.equal(state.json.bots.available, true);
   assert.equal(state.json.bots.bots.length, 2, 'the page can build its transport list from here');
 
-  const bots = await call(routes.handler, 'GET', '/__as/bots');
+  const bots = await call(routes, '/api/assistants/bots');
   assert.deepEqual(bots.json.bots, state.json.bots.bots, 'both routes agree');
 });
 
 test('the preview route renders the pair and writes nothing', async () => {
   const { routes, store } = harness();
   const before = JSON.stringify(store.state);
-  const answer = await call(
-    routes.handler,
-    'GET',
-    '/__as/preview?assistant=a-kesha&user=u-unera'
-  );
+  const answer = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha', user: 'u-unera' });
   assert.equal(answer.status, 200);
   assert.equal(answer.json.ok, true);
   assert.match(answer.json.text, /Твоё имя — Кеша/);
@@ -228,7 +240,7 @@ test('the preview route renders the pair and writes nothing', async () => {
 test('a preview without a user has no user section and no memory', async () => {
   const { routes, store } = harness();
   store.addMemory(aboutUserKey('a-kesha', 'u-unera'), 'знание про UNera');
-  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha');
+  const answer = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha' });
   assert.match(answer.json.text, /Твоё имя — Кеша/);
   assert.doesNotMatch(answer.json.text, /Имя — UNera/);
   assert.doesNotMatch(answer.json.text, /знание про UNera/);
@@ -238,7 +250,7 @@ test('the preview omits pair memory without assistant context', async () => {
   const { routes, store } = harness();
   store.addMemory('au::u-unera', 'общая память UNera');
   store.addMemory('ua:u-unera:', 'общие правила ответа');
-  const answer = await call(routes.handler, 'GET', '/__as/preview?user=u-unera');
+  const answer = await call(routes, '/api/assistants/preview', { user: 'u-unera' });
   assert.equal(answer.status, 200);
   assert.equal(answer.json.assistant, null);
   assert.match(answer.json.text, /Имя — UNera/);
@@ -252,7 +264,7 @@ test('the preview shows shared about-user facts and pair-scoped rules', async ()
   memoryStore.save({ bucket: 'ua', assistantId: 'a-kesha', userId: 'u-unera', text: 'Отвечай без воды' });
   memoryStore.save({ bucket: 'au', assistantId: 'a-ada', userId: 'u-unera', text: 'Ада знает: секрет' });
   memoryStore.save({ bucket: 'ua', assistantId: 'a-ada', userId: 'u-unera', text: 'Правило Ады: отвечать длинно' });
-  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  const answer = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha', user: 'u-unera' });
   assert.match(answer.json.text, /Кеша знает: UNera любит краткость/);
   assert.match(answer.json.text, /Ада знает: секрет/, 'about-user facts are shared across assistants');
   assert.match(answer.json.text, /Отвечай без воды/);
@@ -262,7 +274,7 @@ test('the preview shows shared about-user facts and pair-scoped rules', async ()
 test('the preview is byte-identical to the section rendered for the same pair', async () => {
   const { routes, store, memoryStore } = harness();
   memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'факт' });
-  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  const answer = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha', user: 'u-unera' });
   const direct = renderPrompt({
     assistant: store.state.assistants.find((entry) => entry.id === 'a-kesha'),
     user: store.state.users.find((entry) => entry.id === 'u-unera'),
@@ -274,9 +286,9 @@ test('the preview is byte-identical to the section rendered for the same pair', 
 
 test('an unknown assistant is a 404, and a subagent parameter changes nothing', async () => {
   const { routes } = harness();
-  assert.equal((await call(routes.handler, 'GET', '/__as/preview?assistant=nobody')).status, 404);
-  const plain = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha');
-  const withSub = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&subagent=a-ada');
+  assert.equal((await call(routes, '/api/assistants/preview', { assistant: 'nobody' })).status, 404);
+  const plain = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha' });
+  const withSub = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha', subagent: 'a-ada' });
   assert.equal(withSub.json.text, plain.json.text, 'the preview has no subagent mode any more');
   assert.doesNotMatch(withSub.json.text, /субагент/);
 });
@@ -287,7 +299,7 @@ test('editing memory through the page save reaches the model store', async () =>
   memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'второе' });
   const rows = memoryStore.memoryMap()['au:a-kesha:u-unera'];
   const edited = rows.map((row) => (row.id === String(first.id) ? { ...row, text: 'первое (правка)' } : row));
-  const answer = await call(routes.handler, 'POST', '/__as/save', { memory: { 'au:a-kesha:u-unera': edited } });
+  const answer = await call(routes, '/api/assistants/save', { memory: { 'au:a-kesha:u-unera': edited } });
   assert.equal(answer.status, 200);
   const texts = memoryStore.list({ userId: 'u-unera', bucket: 'au' }).map((row) => row.body);
   assert.ok(texts.includes('первое (правка)'));
@@ -303,7 +315,7 @@ test('the summary route is disabled and never calls the model', async () => {
     store, resolver, memory, log,
     summariser: { summarise: async () => { calls += 1; return { ok: true, text: 'unused' }; } }
   });
-  const answer = await call(routes.handler, 'POST', '/__as/summary', {
+  const answer = await call(routes, '/api/assistants/summary', {
     assistant: 'a-kesha', user: 'u-unera', kind: 'au'
   });
   assert.equal(answer.status, 410);
@@ -313,12 +325,12 @@ test('the summary route is disabled and never calls the model', async () => {
 
 test('a hand-written summary is saved through the ordinary save, and the state shows it', async () => {
   const { routes, store } = harness();
-  const answer = await call(routes.handler, 'POST', '/__as/save', {
+  const answer = await call(routes, '/api/assistants/save', {
     summaries: { 'rau:a-kesha:u-unera': { text: 'написано человеком', at: 5, count: 0 } }
   });
   assert.equal(answer.status, 200);
   assert.equal(store.summaryOf('rau:a-kesha:u-unera').text, 'написано человеком');
-  const state = await call(routes.handler, 'GET', '/__as/state');
+  const state = await call(routes, '/api/assistants/state');
   assert.equal(state.json.summaries['rau:a-kesha:u-unera'].text, 'написано человеком');
 });
 
@@ -326,7 +338,7 @@ test('the preview keeps raw rows when an old summary exists', async () => {
   const { routes, store, memoryStore } = harness();
   memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'сырой факт' });
   store.setSummary('rau:a-kesha:u-unera', 'сжатая сводка', 1);
-  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  const answer = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha', user: 'u-unera' });
   assert.match(answer.json.text, /сырой факт/);
   assert.doesNotMatch(answer.json.text, /сжатая сводка/);
 });
@@ -350,7 +362,7 @@ test('diag reports what the plugin can see, and whether summaries can run', asyn
     }),
     summariser: { available: () => false, summarise: async () => ({ ok: false, error: 'llm-unavailable' }) }
   });
-  const answer = await call(routes.handler, 'GET', '/__as/diag');
+  const answer = await call(routes, '/api/assistants/diag');
   assert.equal(answer.status, 200);
   assert.equal(answer.json.summariser.available, false);
   const services = answer.json.services;
@@ -381,7 +393,7 @@ test('the preview returns the whole system prompt when the host can assemble it'
       })
     }
   });
-  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha&user=u-unera');
+  const answer = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha', user: 'u-unera' });
   assert.equal(answer.json.full.available, true);
   assert.match(answer.json.full.text, /НАША СЕКЦИЯ/);
   assert.equal(answer.json.full.ours.length, 11);
@@ -390,7 +402,7 @@ test('the preview returns the whole system prompt when the host can assemble it'
 
 test('when the host prompt cannot be assembled the preview says why', async () => {
   const { routes } = harness();
-  const answer = await call(routes.handler, 'GET', '/__as/preview?assistant=a-kesha');
+  const answer = await call(routes, '/api/assistants/preview', { assistant: 'a-kesha' });
   assert.equal(answer.json.full.available, false);
   assert.equal(answer.json.full.error, 'system-prompt-unavailable');
   assert.match(answer.json.text, /Твоё имя — Кеша/, 'our own section is still there');
@@ -415,13 +427,13 @@ test('session-info says whether the conversation has started', async () => {
     })
   });
 
-  const started = await call(routes.handler, 'GET', '/__as/session-info?session=s-started');
+  const started = await call(routes, '/api/assistants/session-info', { session: 's-started' });
   assert.equal(started.json.hasMessages, true);
-  const empty = await call(routes.handler, 'GET', '/__as/session-info?session=s-empty');
+  const empty = await call(routes, '/api/assistants/session-info', { session: 's-empty' });
   assert.equal(empty.json.hasMessages, false);
-  const unknown = await call(routes.handler, 'GET', '/__as/session-info?session=nope');
+  const unknown = await call(routes, '/api/assistants/session-info', { session: 'nope' });
   assert.equal(unknown.json.unknown, true, 'an unknown session keeps the pickers editable');
-  assert.equal((await call(routes.handler, 'GET', '/__as/session-info')).status, 400);
+  assert.equal((await call(routes, '/api/assistants/session-info', {})).status, 400);
 });
 
 function resolveHarness() {
@@ -456,7 +468,7 @@ function resolveHarness() {
 
 test('a web session is preselected by the first matching rule', async () => {
   const { routes } = resolveHarness();
-  const answer = await call(routes.handler, 'GET', '/__as/resolve?transport=web');
+  const answer = await call(routes, '/api/assistants/resolve', { transport: 'web' });
   assert.equal(answer.json.ok, true);
   assert.equal(answer.json.assistant, 'a-kesha');
   assert.equal(answer.json.user, 'u-unera');
@@ -473,7 +485,7 @@ test('a rule that names a group does not match a web session', async () => {
       users: []
     }
   });
-  const answer = await call(routes.handler, 'GET', '/__as/resolve?transport=web');
+  const answer = await call(routes, '/api/assistants/resolve', { transport: 'web' });
   assert.equal(answer.json.assistant, null, 'the extra condition makes the rule miss');
   assert.equal(answer.json.user, null);
 });
@@ -486,7 +498,7 @@ test('a rule for another transport preselects nothing on the web', async () => {
       users: [{ transport: 'im:telegram', assign: 'u-marish' }]
     }
   });
-  const answer = await call(routes.handler, 'GET', '/__as/resolve?transport=web');
+  const answer = await call(routes, '/api/assistants/resolve', { transport: 'web' });
   assert.equal(answer.json.assistant, null);
   assert.equal(answer.json.user, null);
 });
@@ -494,7 +506,7 @@ test('a rule for another transport preselects nothing on the web', async () => {
 test('a bound session answers from its own state, not from the rules', async () => {
   const { routes, store } = resolveHarness();
   store.setSession('s-1', { assistant: 'a-ada', user: 'u-marish' });
-  const answer = await call(routes.handler, 'GET', '/__as/resolve?session=s-1');
+  const answer = await call(routes, '/api/assistants/resolve', { session: 's-1' });
   assert.equal(answer.json.source, 'manual');
   assert.equal(answer.json.bound, true);
   assert.equal(answer.json.assistant, 'a-ada');
@@ -504,7 +516,7 @@ test('a bound session answers from its own state, not from the rules', async () 
 test('session-info answers on a real session and names the binding source', async () => {
   const { routes, store } = resolveHarness();
   store.setSession('s-real', { assistant: 'a-kesha', user: 'u-unera', source: 'rules' });
-  const answer = await call(routes.handler, 'GET', '/__as/session-info?session=s-real');
+  const answer = await call(routes, '/api/assistants/session-info', { session: 's-real' });
   assert.equal(answer.status, 200);
   assert.equal(answer.json.ok, true);
   assert.equal(answer.json.hasMessages, false);
@@ -516,7 +528,7 @@ test('an unbound session takes its context from the resolver, never from the fir
   const { routes } = resolveHarness();
   // No IM answer for this session, so the resolver reports `unknown`: the picker must
   // show that, not pretend the session is a web one.
-  const answer = await call(routes.handler, 'GET', '/__as/resolve?session=s-new');
+  const answer = await call(routes, '/api/assistants/resolve', { session: 's-new' });
   assert.equal(answer.json.bound, false);
   assert.equal(answer.json.transport, 'unknown');
   assert.equal(answer.json.assistant, 'a-kesha', 'the unknown rule wins, not the first assistant');
@@ -535,11 +547,11 @@ test('a started session is not rebound by a plain write', async () => {
     sessionsOf: () => ({ get: () => ({ session: { events: [{ type: 'user/message' }] } }) })
   });
   store.setSession('s-started', { assistant: 'a-kesha', user: 'u-unera', source: 'picker' });
-  const answer = await call(routes.handler, 'POST', '/__as/session', { session: 's-started', assistant: 'a-ada' });
+  const answer = await call(routes, '/api/assistants/session', { session: 's-started', assistant: 'a-ada' });
   assert.equal(answer.status, 409);
   assert.equal(answer.json.error, 'session-already-started');
   assert.equal(store.state.sessions['s-started'].assistant, 'a-kesha', 'the binding stayed');
-  const forced = await call(routes.handler, 'POST', '/__as/session', { session: 's-started', assistant: 'a-ada', force: true });
+  const forced = await call(routes, '/api/assistants/session', { session: 's-started', assistant: 'a-ada', force: true });
   assert.equal(forced.status, 200);
   assert.equal(store.state.sessions['s-started'].assistant, 'a-ada');
 });
@@ -562,18 +574,18 @@ test('the prompt route renders through the same function as the section', async 
     },
     lastRenderOf: () => last
   });
-  const answer = await call(routes.handler, 'GET', '/__as/prompt?session=s-1');
+  const answer = await call(routes, '/api/assistants/prompt', { session: 's-1' });
   assert.equal(answer.status, 200);
   assert.match(answer.json.text, /Твоё имя — Кеша/);
   assert.equal(answer.json.chars, answer.json.text.length);
   assert.equal(answer.json.render.source, 'rules');
-  const diag = await call(routes.handler, 'GET', '/__as/diag');
+  const diag = await call(routes, '/api/assistants/diag');
   assert.equal(diag.json.lastRender.session, 's-1');
 });
 
 test('the session route records an explicit "no pair" and resolve says bound', async () => {
   const { routes, store } = resolveHarness();
-  const answer = await call(routes.handler, 'POST', '/__as/session', {
+  const answer = await call(routes, '/api/assistants/session', {
     session: 's-none',
     assistant: null,
     user: null,
@@ -584,7 +596,7 @@ test('the session route records an explicit "no pair" and resolve says bound', a
   assert.equal(store.state.sessions['s-none'].none, true);
   assert.equal(store.state.sessions['s-none'].source, 'picker');
 
-  const resolved = await call(routes.handler, 'GET', '/__as/resolve?session=s-none');
+  const resolved = await call(routes, '/api/assistants/resolve', { session: 's-none' });
   assert.equal(resolved.json.bound, true, 'a decision of "none" is still a decision');
   assert.equal(resolved.json.source, 'picker');
   assert.equal(resolved.json.assistant, null);
@@ -593,23 +605,23 @@ test('the session route records an explicit "no pair" and resolve says bound', a
 
 test('sentinel picker ids persist independent empty axes through session and resolve', async () => {
   const { routes, store } = resolveHarness();
-  const assistant = await call(routes.handler, 'POST', '/__as/session', {
+  const assistant = await call(routes, '/api/assistants/session', {
     session: 's-sentinel', assistant: 'a-none', user: 'u-unera', source: 'picker'
   });
   assert.equal(assistant.status, 200);
   assert.equal(store.state.sessions['s-sentinel'].noneAssistant, true);
   assert.equal(store.state.sessions['s-sentinel'].user, 'u-unera');
-  const first = await call(routes.handler, 'GET', '/__as/resolve?session=s-sentinel');
+  const first = await call(routes, '/api/assistants/resolve', { session: 's-sentinel' });
   assert.equal(first.json.assistant, null);
   assert.equal(first.json.user, 'u-unera');
 
-  const user = await call(routes.handler, 'POST', '/__as/session', {
+  const user = await call(routes, '/api/assistants/session', {
     session: 's-sentinel', assistant: 'a-kesha', user: 'u-none', source: 'picker'
   });
   assert.equal(user.status, 200);
   assert.equal(store.state.sessions['s-sentinel'].noneUser, true);
   assert.equal(store.state.sessions['s-sentinel'].assistant, 'a-kesha');
-  const second = await call(routes.handler, 'GET', '/__as/resolve?session=s-sentinel');
+  const second = await call(routes, '/api/assistants/resolve', { session: 's-sentinel' });
   assert.equal(second.json.assistant, 'a-kesha');
   assert.equal(second.json.user, null);
 });
@@ -618,13 +630,49 @@ test('memory is symmetric between the panel and the model tools', async () => {
   const { routes, memoryStore } = harness();
   // Tool write → panel read.
   memoryStore.save({ bucket: 'ua', assistantId: 'a-kesha', userId: 'u-unera', text: 'из инструмента' });
-  let state = await call(routes.handler, 'GET', '/__as/state');
+  let state = await call(routes, '/api/assistants/state');
   assert.equal(state.json.memory['ua:u-unera:a-kesha'].length, 1);
 
   // Panel write → tool read.
   const before = memoryStore.memoryMap();
   const edited = before['ua:u-unera:a-kesha'].map((row) => ({ ...row, text: 'из панели' }));
-  await call(routes.handler, 'POST', '/__as/save', { memory: { 'ua:u-unera:a-kesha': edited } });
+  await call(routes, '/api/assistants/save', { memory: { 'ua:u-unera:a-kesha': edited } });
   const rows = memoryStore.list({ userId: 'u-unera', assistantId: 'a-kesha', bucket: 'ua' });
   assert.deepEqual(rows.map((row) => row.body), ['из панели']);
+});
+
+test('registerRoutes mounts exact /api/assistants routes and answers them', async () => {
+  const { routes } = harness();
+  const { connection, record } = fakeConnection();
+  const disposers = registerRoutes(connection, routes);
+  assert.equal(disposers.length, 16);
+  assert.deepEqual(record.map((entry) => entry.path).sort(), [
+    '/api/assistants/bots',
+    '/api/assistants/client-report',
+    '/api/assistants/diag',
+    '/api/assistants/memory',
+    '/api/assistants/memory/embedding',
+    '/api/assistants/memory/embedding/download',
+    '/api/assistants/memory/embedding/reindex',
+    '/api/assistants/memory/rows',
+    '/api/assistants/preview',
+    '/api/assistants/prompt',
+    '/api/assistants/resolve',
+    '/api/assistants/save',
+    '/api/assistants/session',
+    '/api/assistants/session-info',
+    '/api/assistants/state',
+    '/api/assistants/summary'
+  ]);
+  for (const entry of record) {
+    assert.equal(entry.requestBody, 'buffered');
+    assert.ok(Array.isArray(entry.methods) && entry.methods.length > 0);
+    assert.ok(entry.path.startsWith('/api/assistants/'));
+  }
+  const listed = await callApi(record, '/api/assistants/state');
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.ok, true);
+  const preview = await callApi(record, '/api/assistants/preview', { assistant: 'a-kesha', user: 'u-unera' });
+  assert.equal(preview.status, 200);
+  assert.match(preview.body.text, /Твоё имя — Кеша/);
 });

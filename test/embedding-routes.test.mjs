@@ -11,27 +11,10 @@ function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-assistants-embed-'));
 }
 
-/** Minimal IncomingMessage/ServerResponse pair, mirroring routes.test.mjs. */
-async function call(handler, method, url, body = null) {
-  const chunks = body === null ? [] : [Buffer.from(JSON.stringify(body))];
-  const request = {
-    method,
-    url,
-    async *[Symbol.asyncIterator]() {
-      for (const chunk of chunks) yield chunk;
-    }
-  };
-  const captured = { status: 0, body: '' };
-  const response = {
-    writeHead(status) {
-      captured.status = status;
-    },
-    end(text) {
-      captured.body = text;
-    }
-  };
-  await handler(request, response);
-  return { ...captured, json: JSON.parse(captured.body) };
+/** Drive one operation and unwrap it to the old `{ status, json }` shape. */
+async function run(operation) {
+  const { status, body } = await operation;
+  return { status, json: body };
 }
 
 const noLog = { info() {}, warn() {}, debug() {}, error() {} };
@@ -80,7 +63,7 @@ test('the status route reports not-downloaded then ready, and never loads the mo
   };
   const { routes, cache } = harness({ embedder });
 
-  const cold = await call(routes.handler, 'GET', '/__as/memory/embedding');
+  const cold = await run(routes.embedding());
   assert.equal(cold.status, 200);
   assert.equal(cold.json.ok, true);
   assert.equal(cold.json.enabled, true);
@@ -95,7 +78,7 @@ test('the status route reports not-downloaded then ready, and never loads the mo
   fs.writeFileSync(path.join(modelDir, 'tokenizer.json'), '{}');
   fs.writeFileSync(path.join(modelDir, 'onnx', 'model_quantized.onnx'), Buffer.alloc(2048));
 
-  const ready = await call(routes.handler, 'GET', '/__as/memory/embedding');
+  const ready = await run(routes.embedding());
   assert.equal(ready.json.state, 'ready');
   assert.equal(ready.json.downloaded, true);
   assert.ok(ready.json.sizeBytes >= 2048);
@@ -104,7 +87,7 @@ test('the status route reports not-downloaded then ready, and never loads the mo
 
 test('the status route reports disabled when there is no embedder', async () => {
   const { routes } = harness({ embedder: null, model: null });
-  const answer = await call(routes.handler, 'GET', '/__as/memory/embedding');
+  const answer = await run(routes.embedding());
   assert.equal(answer.json.enabled, false);
   assert.equal(answer.json.state, 'disabled');
 });
@@ -120,13 +103,13 @@ test('download returns a run id and a second call reports already-running', asyn
   };
   const { routes } = harness({ embedder });
 
-  const first = await call(routes.handler, 'POST', '/__as/memory/embedding/download');
+  const first = await run(routes.embeddingDownload());
   assert.equal(first.status, 202);
   assert.equal(first.json.ok, true);
   assert.equal(first.json.alreadyRunning, false);
   assert.ok(first.json.runId > 0);
 
-  const second = await call(routes.handler, 'POST', '/__as/memory/embedding/download');
+  const second = await run(routes.embeddingDownload());
   assert.equal(second.status, 202);
   assert.equal(second.json.alreadyRunning, true);
   assert.equal(second.json.runId, first.json.runId);
@@ -145,13 +128,13 @@ test('reindex returns a run id and a second call reports already-running', async
   };
   const { routes } = harness({ embedder });
 
-  const first = await call(routes.handler, 'POST', '/__as/memory/embedding/reindex', { batch: 25 });
+  const first = await run(routes.embeddingReindex({ batch: 25 }));
   assert.equal(first.status, 202);
   assert.equal(first.json.ok, true);
   assert.equal(first.json.alreadyRunning, false);
   assert.ok(first.json.runId > 0);
 
-  const second = await call(routes.handler, 'POST', '/__as/memory/embedding/reindex', {});
+  const second = await run(routes.embeddingReindex({}));
   assert.equal(second.status, 202);
   assert.equal(second.json.alreadyRunning, true);
   assert.equal(second.json.runId, first.json.runId);
@@ -179,7 +162,7 @@ test('reindex is idempotent once the backfill has completed', async () => {
     memoryFile: path.join(dir, 'memory.sqlite'),
     embedder
   });
-  const first = await call(routes.handler, 'POST', '/__as/memory/embedding/reindex', {});
+  const first = await run(routes.embeddingReindex({}));
   assert.equal(first.status, 202);
 
   // Wait for the background backfill to finish.
@@ -191,7 +174,7 @@ test('reindex is idempotent once the backfill has completed', async () => {
   assert.equal(memoryStore.vectorInfo().indexed, 1);
 
   // An explicit reindex ignores the backfill marker and runs again.
-  const second = await call(routes.handler, 'POST', '/__as/memory/embedding/reindex', {});
+  const second = await run(routes.embeddingReindex({}));
   assert.equal(second.status, 202);
   assert.equal(second.json.alreadyRunning, false);
   assert.ok(second.json.runId > 0, 'an explicit reindex always starts a run');

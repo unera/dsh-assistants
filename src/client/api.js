@@ -1,11 +1,15 @@
 // Talking to the plugin's own host routes. No state, no caching: the components
 // ask, the host answers, and a failure surfaces as a message instead of a silent
 // empty screen.
+//
+// The routes live under `/api/assistants`, which the host admits only for an
+// authenticated owner. Identifiers travel in the JSON body, never in the path.
 
-const BASE = '/__as';
+const BASE = '/api/assistants';
 
 async function request(path, options = {}) {
   const response = await fetch(`${BASE}${path}`, {
+    credentials: 'same-origin',
     headers: { 'content-type': 'application/json', ...(options.headers ?? {}) },
     cache: 'no-store',
     ...options
@@ -24,68 +28,57 @@ async function request(path, options = {}) {
   return parsed;
 }
 
+const post = (path, body = {}) => request(path, { method: 'POST', body: JSON.stringify(body) });
+
 export const getState = () => request('/state');
 export const getBots = () => request('/bots');
 export const getDiag = (sessionId) =>
-  request(sessionId ? `/diag?session=${encodeURIComponent(sessionId)}` : '/diag');
-export const save = (payload) => request('/save', { method: 'POST', body: JSON.stringify(payload) });
+  post('/diag', sessionId ? { session: sessionId } : {});
+export const save = (payload) => post('/save', payload);
 export const setSession = (sessionId, override) =>
-  request('/session', { method: 'POST', body: JSON.stringify({ session: sessionId, ...override }) });
+  post('/session', { session: sessionId, ...override });
 export const addMemory = (sessionId, text, target) =>
-  request('/memory', { method: 'POST', body: JSON.stringify({ session: sessionId, text, target }) });
+  post('/memory', { session: sessionId, text, target });
 export const deleteMemory = (sessionId, id, target) =>
-  request('/memory', {
-    method: 'POST',
-    body: JSON.stringify({ session: sessionId, action: 'delete', id, target })
-  });
+  post('/memory', { session: sessionId, action: 'delete', id, target });
 
 /** Beacon: tells the host what the client managed to mount, so it shows up in the journal. */
 export const reportClient = (report) =>
-  request('/client-report', { method: 'POST', body: JSON.stringify(report) }).catch(() => null);
+  post('/client-report', report).catch(() => null);
 
 /** What the model would actually see for this pair; read-only, no state change. */
-export const getPreview = ({ assistant = '', user = '' }) => {
-  const params = new URLSearchParams();
-  if (assistant !== '') params.set('assistant', assistant);
-  if (user !== '') params.set('user', user);
-  return request(`/preview?${params.toString()}`);
-};
+export const getPreview = ({ assistant = '', user = '' }) =>
+  post('/preview', { assistant, user });
 
 /** Recompute one bucket; `full` ignores the previous summary and re-reads everything. */
 export const refreshSummaryFull = ({ assistant, user, kind }) =>
-  request('/summary', { method: 'POST', body: JSON.stringify({ assistant, user, kind, full: true }) });
+  post('/summary', { assistant, user, kind, full: true });
 
 /** Recompute one bucket's summary through the model; 503 means no model access. */
 export const refreshSummary = ({ assistant, user, kind }) =>
-  request('/summary', { method: 'POST', body: JSON.stringify({ assistant, user, kind }) });
+  post('/summary', { assistant, user, kind });
 
 /** Has this conversation started? Decides whether the composer pickers are editable. */
-export const getSessionInfo = (session) => request(`/session-info?session=${encodeURIComponent(session)}`);
+export const getSessionInfo = (session) => post('/session-info', { session });
 
 /** Which persona pair the rules give this (not yet existing) session. */
-export const getResolve = ({ session = '', transport = 'web' } = {}) => {
-  const params = new URLSearchParams();
-  if (session !== '') params.set('session', session);
-  else params.set('transport', transport);
-  return request(`/resolve?${params.toString()}`);
-};
+export const getResolve = ({ session = '', transport = 'web' } = {}) =>
+  post('/resolve', session !== '' ? { session } : { transport });
 
 /** Read-only embedding state: model, cache dir, indexed/total, last run. */
 export const getEmbeddingStatus = () => request('/memory/embedding');
 
 /** Download the ONNX model into the cache (returns a run id immediately). */
-export const downloadEmbeddingModel = () => request('/memory/embedding/download', { method: 'POST' });
+export const downloadEmbeddingModel = () => post('/memory/embedding/download');
 
 /** Rebuild the vector index for pre-existing rows (returns a run id immediately). */
-export const reindexEmbedding = () => request('/memory/embedding/reindex', { method: 'POST' });
+export const reindexEmbedding = () => post('/memory/embedding/reindex');
 
 /** Read-only keyset page of one search-only bank, filtered by an explicit id. */
 export const getBankRows = ({ bank, after = null, user = '', assistant = '', limit = 25 } = {}) => {
-  const params = new URLSearchParams();
-  params.set('bank', bank);
-  params.set('limit', String(limit));
-  if (after !== null && after !== undefined && after !== '') params.set('after', String(after));
-  if (user !== '') params.set('user', user);
-  if (assistant !== '') params.set('assistant', assistant);
-  return request(`/memory/rows?${params.toString()}`);
+  const body = { bank, limit };
+  if (after !== null && after !== undefined && after !== '') body.after = String(after);
+  if (user !== '') body.user = user;
+  if (assistant !== '') body.assistant = assistant;
+  return post('/memory/rows', body);
 };

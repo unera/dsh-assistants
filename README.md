@@ -102,7 +102,7 @@ all four.
 Each pair bucket also has a **summary** — `rau:<assistant>:<user>` for `about-user`,
 `rua:<user>:<assistant>` for `for-this-user` — and the prompt prints the summary
 when it exists, falling back to the raw rows. A summary records the row count it
-was built from, so "stale" is a comparison. `POST /__as/summary` recomputes one
+was built from, so "stale" is a comparison. `POST /api/assistants/summary` recomputes one
 through the host's `llm` service; without that service it answers `503
 llm-unavailable` and the summary can be written by hand in the same field.
 
@@ -169,7 +169,7 @@ happens lazily on first use, never at plugin boot and never on the memory write 
   are L2-normalised; the pooling is chosen per model family.
 - Model cache directory: `$DSH_HOME/dsh-assistants/models` (configurable via
   `embedCacheDir`). New writes are indexed as they arrive; pre-existing rows are
-  backfilled on demand from the admin card or `POST /__as/memory/embedding/reindex`.
+  backfilled on demand from the admin card or `POST /api/assistants/memory/embedding/reindex`.
 - To disable it entirely, set `embedDisabled: true` (or `DSH_ASSISTANTS_EMBED_DISABLED=1`).
   Search then stays pure FTS and nothing is ever downloaded. The model id is
   configurable with `embedModel` (`DSH_ASSISTANTS_EMBED_MODEL`).
@@ -181,16 +181,28 @@ downloaded, the running download/reindex progress, and the vector count.
 
 ## HTTP
 
-```
-GET  /__as/state                 personas, rules, defaults, overrides, memory
-POST /__as/save                  replace personas / rules / defaults
-POST /__as/session               manual override for one session
-POST /__as/memory                add a row, or delete one by id
-GET  /__as/diag[?session=…]      what the plugin thinks, and why
-GET  /__as/memory/embedding      embedding status (model, cache, vectors, last run)
-POST /__as/memory/embedding/download   download the model (returns a run id)
-POST /__as/memory/embedding/reindex    rebuild the vector index (returns a run id)
-```
+The panel talks to the plugin over exact routes under `/api/assistants`, which the
+host admits only for an authenticated owner — the same gate `/api/settings` sits
+behind. Identifiers travel in the JSON body, never in the path.
+
+| route | method | body |
+| --- | --- | --- |
+| `/api/assistants/state` | GET | — |
+| `/api/assistants/bots` | GET | — |
+| `/api/assistants/diag` | POST | `{ session? }` |
+| `/api/assistants/preview` | POST | `{ assistant?, user? }` |
+| `/api/assistants/prompt` | POST | `{ session }` |
+| `/api/assistants/resolve` | POST | `{ session? }` or `{ transport, bot_id, … }` |
+| `/api/assistants/session-info` | POST | `{ session }` |
+| `/api/assistants/save` | POST | `{ assistants?, users?, rules?, defaults?, summaries?, memory? }` |
+| `/api/assistants/session` | POST | `{ session, assistant?, user?, source?, none?, force? }` |
+| `/api/assistants/memory` | POST | `{ session?, assistant?, user?, text?, target?, action?, id? }` |
+| `/api/assistants/client-report` | POST | the client's mount report |
+| `/api/assistants/summary` | POST | disabled (`410 summary-disabled`) |
+| `/api/assistants/memory/embedding` | GET | — |
+| `/api/assistants/memory/embedding/download` | POST | — |
+| `/api/assistants/memory/embedding/reindex` | POST | `{ batch? }` |
+| `/api/assistants/memory/rows` | POST | `{ bank, after?, user?, assistant?, limit? }` |
 
 ## Not here yet
 
@@ -237,7 +249,7 @@ shell expects, so `lib/client.js` is reproducible from `src/client/`.
 ### Client beacon
 
 At the end of `apply` the bundle posts `{ok, mounted, failed}` to
-`POST /__as/client-report`; the host logs it as one line:
+`POST /api/assistants/client-report`; the host logs it as one line:
 
 ```
 [dsh-assistants] client mounted=settings.section,sidebar.panellist,main failed=conversation.input.dock: not mounted on this host

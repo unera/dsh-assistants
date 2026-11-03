@@ -22,7 +22,7 @@ import { createIdentityStore, createSessionFileCheck } from './lib/identity-stor
 import { createIdentityResolver } from './lib/identity.mjs';
 import { createResolver } from './lib/resolve.mjs';
 import { createPermissionApplier } from './lib/permission.mjs';
-import { createRoutes } from './lib/routes.mjs';
+import { createRoutes, registerRoutes } from './lib/routes.mjs';
 import { createBotDirectory } from './lib/bots.mjs';
 import { createSummariser } from './lib/summary.mjs';
 import { probeServices } from './lib/services.mjs';
@@ -395,7 +395,7 @@ export function createPlugin(config = {}, deps = {}) {
 
   /** Parent pair of a subagent session, or null. */
   /** The prompt text for one session id. Pure read; never throws. */
-  /** Last render, so `/__as/diag` and `/__as/prompt` can show what the model got. */
+  /** Last render, so `/api/assistants/diag` and `/api/assistants/prompt` can show what the model got. */
   const lastRender = { current: null };
   /** Whether the section is registered, and how often its text() ran. */
   const sectionStats = { registered: false, calls: 0, chars: 0, lastCall: null };
@@ -1193,34 +1193,47 @@ export function createPlugin(config = {}, deps = {}) {
         log?.warn?.(`[dsh-assistants] cannot wait for the tools service: ${TOOL_NAME} is not available`);
       }
 
-      // The HTTP surface (the card will use it later). Same reasoning as the tool:
-      // the web server appears after the plugin, so waiting for it is the only way
-      // the routes exist at all.
-      if (deps.webServer === undefined && typeof ctx?.inject === 'function') {
-        ctx.inject(['webServer'], (serverCtx) => {
-          const server = serverCtx?.webServer ?? serverCtx?.get?.('webServer') ?? null;
-          if (server === null || typeof server.register !== 'function') {
-            log?.warn?.('[dsh-assistants] webServer resolved without register(): the HTTP routes are not served');
+      // The HTTP surface rides the host's own /api channel, which admits only an
+      // authenticated owner — the same gate /api/settings sits behind. A bare prefix
+      // on the web server would answer the whole internet, and that is not a decision
+      // a persona plugin gets to make. The connection service appears after the
+      // plugin, so waiting for it is the only way the routes exist at all.
+      if (deps.connection === undefined && typeof ctx?.inject === 'function') {
+        ctx.inject(['connection'], (connCtx) => {
+          const connection = connCtx?.connection ?? connCtx?.get?.('connection') ?? null;
+          if (connection === null || typeof connection.fetch?.register !== 'function') {
+            log?.warn?.('[dsh-assistants] connection resolved without fetch.register(): the HTTP routes are not served');
             return;
           }
-          const register = () => server.register({ kind: 'prefix', path: routes.prefix, handler: routes.handler });
-          if (typeof serverCtx?.effect === 'function') {
-            serverCtx.effect(() => {
-              const unregister = register();
+          const register = () => registerRoutes(connection, routes);
+          if (typeof connCtx?.effect === 'function') {
+            connCtx.effect(() => {
+              const disposers = register();
               return () => {
-                try {
-                  unregister?.();
-                } catch {
-                  // already unregistered
+                for (const dispose of disposers) {
+                  try {
+                    dispose?.();
+                  } catch {
+                    // already unregistered
+                  }
                 }
               };
             });
           } else {
-            register();
+            const disposers = register();
+            disposals.push(() => {
+              for (const dispose of disposers) {
+                try {
+                  dispose?.();
+                } catch {
+                  // already unregistered
+                }
+              }
+            });
           }
         });
       } else {
-        log?.warn?.('[dsh-assistants] no webServer service: the HTTP routes are not served on this host');
+        log?.warn?.('[dsh-assistants] no connection service: the HTTP routes are not served on this host');
       }
 
       return () => {

@@ -44,7 +44,7 @@ function harness({ imTable = {}, state = stateWith(), autoInject = true, effectM
   const effects = [];
   const services = {
     tools: null,
-    webServer: null
+    connection: null
   };
 
   const ctx = {
@@ -84,7 +84,7 @@ function harness({ imTable = {}, state = stateWith(), autoInject = true, effectM
         };
       }
       if (serviceName === 'tools') return services.tools;
-      if (serviceName === 'webServer') return services.webServer;
+      if (serviceName === 'connection') return services.connection;
       if (serviceName === 'permissionPresets') return fakePermissionService;
       if (serviceName === 'sessions') {
         return {
@@ -108,12 +108,14 @@ function harness({ imTable = {}, state = stateWith(), autoInject = true, effectM
       };
     }
   };
-  services.webServer = {
-    register(definition) {
-      routes.push(definition);
-      return () => {
-        definition.unregistered = true;
-      };
+  services.connection = {
+    fetch: {
+      register(definition) {
+        routes.push(definition);
+        return () => {
+          definition.unregistered = true;
+        };
+      }
     }
   };
 
@@ -126,7 +128,7 @@ function harness({ imTable = {}, state = stateWith(), autoInject = true, effectM
   };
   if (autoInject) {
     fire('tools');
-    fire('webServer');
+    fire('connection');
   }
   // The host disposes the scoped effects it created inside `ctx.inject`; a test
   // has to do that itself, exactly like unloading a plugin does.
@@ -304,7 +306,7 @@ test('mounting tears everything down', () => {
   disposeAll();
   assert.equal(sections[0].disposed, true);
   assert.equal(tools[0].unregistered, true);
-  assert.equal(routes[0].unregistered, true);
+  assert.equal(routes.every((route) => route.unregistered === true), true);
   assert.equal(store.source !== undefined, true);
 });
 
@@ -325,9 +327,26 @@ test('routes and the tool are registered when the services appear later', () => 
   assert.equal(routes.length, 0, 'nothing is registered at apply time');
   assert.equal(tools.length, 0);
 
-  assert.equal(fire('webServer'), true);
-  assert.equal(routes.length, 1);
-  assert.equal(routes[0].path, '/__as', 'the prefix is the plugin route prefix');
+  assert.equal(fire('connection'), true);
+  assert.equal(routes.length, 16);
+  assert.deepEqual(routes.map((route) => route.path).sort(), [
+    '/api/assistants/bots',
+    '/api/assistants/client-report',
+    '/api/assistants/diag',
+    '/api/assistants/memory',
+    '/api/assistants/memory/embedding',
+    '/api/assistants/memory/embedding/download',
+    '/api/assistants/memory/embedding/reindex',
+    '/api/assistants/memory/rows',
+    '/api/assistants/preview',
+    '/api/assistants/prompt',
+    '/api/assistants/resolve',
+    '/api/assistants/save',
+    '/api/assistants/session',
+    '/api/assistants/session-info',
+    '/api/assistants/state',
+    '/api/assistants/summary'
+  ], 'exact routes under /api, no open prefix');
 
   assert.equal(fire('tools'), true);
   assert.equal(tools.length, 6);
@@ -363,18 +382,18 @@ test('a host lifecycle exposes model tools declared by the plugin before first t
   assert.equal(tools.every((tool) => tool.unregistered === true), true);
 });
 
-test('a host without a web server warns instead of failing silently', () => {
+test('a host without a connection service warns instead of failing silently', () => {
   const log = memoryLog();
   const { home, store } = storeWith(stateWith(), { log });
   const plugin = createPlugin({ home }, { store, log });
   // A host whose context has no `inject` at all: the plugin must warn and keep going.
   const dispose = plugin.mount({ get: () => null, on: () => {} });
-  assert.match(log.text(), /no webServer service: the HTTP routes are not served/);
+  assert.match(log.text(), /no connection service: the HTTP routes are not served/);
   assert.equal(typeof plugin.promptFor('session-1').text, 'string');
   dispose();
 });
 
-test('a resolved webServer without register() is a warning, not a crash', () => {
+test('a resolved connection without fetch.register() is a warning, not a crash', () => {
   const log = memoryLog();
   const { home, store } = storeWith(stateWith(), { log });
   const plugin = createPlugin({ home }, { store, log });
@@ -382,10 +401,10 @@ test('a resolved webServer without register() is a warning, not a crash', () => 
     get: () => null,
     on: () => {},
     inject(names, callback) {
-      callback({ webServer: {}, tools: {}, get: () => ({}) });
+      callback({ connection: {}, tools: {}, get: () => ({}) });
     }
   });
-  assert.match(log.text(), /webServer resolved without register/);
+  assert.match(log.text(), /connection resolved without fetch\.register\(\)/);
   assert.match(log.text(), /tools service resolved without register/);
   dispose();
 });
@@ -505,7 +524,6 @@ test('the bot list stops being unavailable as soon as dshIm appears', async () =
   const { home, store } = storeWith(stateWith(), { log });
   const plugin = createPlugin({ home }, { store, log });
   let provide = null;
-  const routed = [];
   const dispose = plugin.mount({
     get: () => null,
     on: () => {},
@@ -523,27 +541,12 @@ test('the bot list stops being unavailable as soon as dshIm appears', async () =
           }),
           effect: (factory) => factory()
         });
-    },
-    webServer: {
-      register(definition) {
-        routed.push(definition);
-        return () => {};
-      }
     }
   });
 
-  const routes = plugin.routes;
   const call = async () => {
-    const captured = { body: '' };
-    const request = { method: 'GET', url: '/__as/bots', async *[Symbol.asyncIterator]() {} };
-    const response = {
-      writeHead() {},
-      end(text) {
-        captured.body = text;
-      }
-    };
-    await routes.handler(request, response);
-    return JSON.parse(captured.body);
+    const { body } = await plugin.routes.bots();
+    return body;
   };
 
   const before = await call();
@@ -563,16 +566,8 @@ test('without dshIm the list stays unavailable and warns once', async () => {
   const dispose = plugin.mount({ get: () => null, on: () => {}, inject: () => {} });
 
   const call = async () => {
-    const captured = { body: '' };
-    const request = { method: 'GET', url: '/__as/bots', async *[Symbol.asyncIterator]() {} };
-    const response = {
-      writeHead() {},
-      end(text) {
-        captured.body = text;
-      }
-    };
-    await plugin.routes.handler(request, response);
-    return JSON.parse(captured.body);
+    const { body } = await plugin.routes.bots();
+    return body;
   };
 
   assert.equal((await call()).available, false);
