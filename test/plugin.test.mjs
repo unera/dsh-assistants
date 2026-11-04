@@ -913,6 +913,38 @@ test('a note can be written with no resolved user', async () => {
   dispose();
 });
 
+test('dsha_search and dsha_list render the rows, not just a count', async () => {
+  const { tools, dispose } = harness();
+  const save = tools.find((entry) => entry.name === 'dsha_save');
+  const search = tools.find((entry) => entry.name === 'dsha_search');
+  const list = tools.find((entry) => entry.name === 'dsha_list');
+  const agent = agentOf('session-main');
+
+  const fact = await save.execute({ text: 'любит Вернадского и ноосферу', target: 'about-user' }, { agent });
+  assert.equal(fact.ok, true);
+
+  const found = await search.execute({ query: 'Вернадского' }, { agent });
+  assert.equal(found.ok, true);
+  assert.ok(found.rows.length > 0, 'the row is found');
+  const rendered = search.output.render({ query: 'Вернадского' }, found);
+  assert.equal(rendered.length, 1);
+  assert.match(rendered[0].text, new RegExp(`#${fact.id} · about-user`));
+  assert.match(rendered[0].text, /любит Вернадского и ноосферу/);
+  assert.doesNotMatch(rendered[0].text, /match\(es\)/);
+
+  const listed = await list.execute({ bucket: 'about-user' }, { agent });
+  assert.equal(listed.ok, true);
+  const listedText = list.output.render({ bucket: 'about-user' }, listed)[0].text;
+  assert.match(listedText, /любит Вернадского и ноосферу/);
+  assert.doesNotMatch(listedText, /row\(s\)/);
+
+  const empty = search.output.render({ query: 'ничего такого' }, { ok: true, rows: [] });
+  assert.equal(empty[0].text, 'no rows match this query');
+  const failed = search.output.render({ query: 'x' }, { ok: false, error: 'boom' });
+  assert.equal(failed[0].text, 'search failed: boom');
+  dispose();
+});
+
 test('dsha_save render distinguishes saved from an unchanged dedupe', async () => {
   const { tools, dispose } = harness();
   const tool = tools.find((entry) => entry.name === 'dsha_save');

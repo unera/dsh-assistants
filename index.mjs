@@ -608,6 +608,26 @@ export function createPlugin(config = {}, deps = {}) {
     return Number.isInteger(number) && number > 0 ? number : null;
   };
 
+  // A tool result reaches the model only through `output.render`; the value itself
+  // stays inside the host. Rendering a count therefore answers "how many" and hides
+  // the rows, so every row tool prints its rows: id (for dsha_update/dsha_forget),
+  // bank, ttl where it exists, and the text.
+  const renderMemoryRow = (row) => {
+    const head = [`#${row?.id ?? '?'}`, String(row?.bucket ?? '?')];
+    if (typeof row?.ttlClass === 'string' && row.ttlClass !== '') head.push(`ttl ${row.ttlClass}`);
+    const body = typeof row?.body === 'string' && row.body !== ''
+      ? row.body
+      : (typeof row?.title === 'string' ? row.title : '');
+    return `${head.join(' · ')} — ${body === '' ? '(empty)' : body}`;
+  };
+
+  const renderMemoryRows = (value, { failure, empty }) => {
+    if (value?.ok !== true) return [{ type: 'text', text: `${failure}: ${value?.error ?? 'unknown'}` }];
+    const rows = Array.isArray(value.rows) ? value.rows : [];
+    if (rows.length === 0) return [{ type: 'text', text: empty }];
+    return [{ type: 'text', text: rows.map(renderMemoryRow).join('\n') }];
+  };
+
   const NO_SESSION = { ok: false, error: 'no session on this call' };
   const SUBAGENT_REFUSAL = { ok: false, error: 'subagents cannot write memory: only the main session does' };
 
@@ -732,9 +752,10 @@ export function createPlugin(config = {}, deps = {}) {
             error: { type: 'string' }
           }
         },
-        render: (_args, value) => [
-          { type: 'text', text: value?.ok === true ? `${value.rows?.length ?? 0} match(es)` : `search failed: ${value?.error ?? 'unknown'}` }
-        ]
+        render: (_args, value) => renderMemoryRows(value, {
+          failure: 'search failed',
+          empty: 'no rows match this query'
+        })
       },
       async execute(args, exec) {
         const owner = ownerOf(exec?.agent);
@@ -858,9 +879,10 @@ export function createPlugin(config = {}, deps = {}) {
             error: { type: 'string' }
           }
         },
-        render: (_args, value) => [
-          { type: 'text', text: value?.ok === true ? `${value.rows?.length ?? 0} row(s)` : `list failed: ${value?.error ?? 'unknown'}` }
-        ]
+        render: (_args, value) => renderMemoryRows(value, {
+          failure: 'list failed',
+          empty: 'no rows in this bank'
+        })
       },
       async execute(args, exec) {
         const owner = ownerOf(exec?.agent);
