@@ -327,13 +327,7 @@ export function createPlugin(config = {}, deps = {}) {
     // header carries one form while our bindings may key the other. Reading the store by
     // a single spelling silently returned the session itself, which made a grandchild
     // inherit its father instead of the root.
-    rootOf: (sessionId) => {
-      for (const key of [sessionId, `session-${String(sessionId).replace(/^session-/, '')}`]) {
-        const entry = store.state.sessions[key];
-        if (entry?.root !== undefined && entry.root !== null && entry.root !== '') return entry.root;
-      }
-      return sessionId;
-    },
+    rootOf: rootOfSession,
     // `rootSession` lets the block notice that the prompt the child inherited has no person
     // card (the root's user did not resolve). Then the person is repeated here — a child
     // that knows neither name is worse than a slightly longer block.
@@ -495,6 +489,28 @@ export function createPlugin(config = {}, deps = {}) {
       }
     }
     return keys;
+  }
+
+  /**
+   * Root session of a delegation tree.
+   *
+   * A session id arrives as either `<uuid>` or `session-<uuid>`, and the binding may be
+   * keyed by either spelling. Both directions are tried: the first version only produced
+   * the prefixed form, so for an already-prefixed id it looked up the same key twice, missed
+   * the binding, and answered "this session is its own root" — a nested fork then compared
+   * its persona with itself and rendered no role switch.
+   *
+   * @param {string} sessionId
+   * @returns {string} the root session id, or the input when nothing is recorded
+   */
+  function rootOfSession(sessionId) {
+    const raw = String(sessionId ?? '');
+    const bare = raw.replace(/^session-/, '');
+    for (const key of [raw, bare, `session-${bare}`]) {
+      const entry = store.state.sessions[key];
+      if (entry?.root !== undefined && entry.root !== null && entry.root !== '') return entry.root;
+    }
+    return sessionId;
   }
 
   /** Rules answer for a session that has no binding: web, no bot, no group. */
@@ -1043,6 +1059,9 @@ export function createPlugin(config = {}, deps = {}) {
     settings,
     store,
     memoryStore,
+    // Exposed for tests and for diagnostics: which root a session belongs to is the one
+    // fact the child prompt depends on.
+    rootOf: rootOfSession,
     get identity() {
       return identityProxy;
     },

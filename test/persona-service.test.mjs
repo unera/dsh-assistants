@@ -239,3 +239,12 @@ test('the delta carries the person card when the root prompt has none', async ()
   assert.deepEqual(forkDeltaSections({ rootHasUser: false }), ['assistant', 'user'], 'the person travels with the block otherwise');
   assert.deepEqual(forkDeltaSections(), ['assistant', 'user'], 'unknown root: be safe');
 });
+
+test('rootOf finds the binding when the id already carries the session- prefix', () => {
+  const { plugin, store } = mounted()
+  store.setSession('abc-123', { assistant: 'a-kesha', user: 'u-unera', root: 'session-root-1', needContext: true, source: 'subagent' })
+  // Both spellings must resolve to the recorded root instead of "myself".
+  assert.equal(plugin.rootOf('abc-123'), 'session-root-1')
+  assert.equal(plugin.rootOf('session-abc-123'), 'session-root-1', 'the prefixed spelling used to miss')
+  assert.equal(plugin.rootOf('unknown-id'), 'unknown-id', 'an unknown session is its own root')
+})
