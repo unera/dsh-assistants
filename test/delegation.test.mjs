@@ -47,7 +47,7 @@ const makeHost = ({ startFails = false, stockMissing = false } = {}) => {
   })
   // Default: the parent has finished a turn, so a fork really does inherit something.
   const exec = {
-    agent: { id: 'session-parent', session: { id: 'session-parent', snapshotEvents: () => [{ type: 'turn/end' }] } },
+    agent: { id: 'session-parent', session: { id: 'session-parent', ownEvents: () => [{ type: 'turn/end' }] } },
     signal: undefined
   }
   return { executor, calls, intents, exec }
@@ -173,16 +173,19 @@ test('a context-free child carries no persona block and is its own root', async 
 
 test('a fork with nothing to inherit says so in the task', async () => {
   const { executor, calls, exec } = makeHost()
-  exec.agent.session.snapshotEvents = () => [{ type: 'turn/start' }]
+  exec.agent.session.ownEvents = () => [{ type: 'turn/start' }]
   await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
   const stock = calls.find((call) => call.step === 'stock')
-  assert.match(stock.args.prompt, /^Контекста у тебя нет/, 'the child is told there is no history')
+  // Nothing inherited: the child is told so, AND it gets a persona block, because there is
+  // no inherited history that could state who it is.
+  assert.match(stock.args.prompt, /Контекста у тебя нет/, 'the child is told there is no history')
+  assert.match(stock.args.prompt, /^Ты a-kesha/, 'a block is stated when nothing is inherited')
   assert.match(stock.args.prompt, /проверь код$/)
 })
 
 test('a fork with a completed turn in the parent stays silent about history', async () => {
   const { executor, calls, exec } = makeHost()
-  exec.agent.session.snapshotEvents = () => [{ type: 'turn/start' }, { type: 'turn/end' }]
+  exec.agent.session.ownEvents = () => [{ type: 'turn/start' }, { type: 'turn/end' }]
   await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
   const stock = calls.find((call) => call.step === 'stock')
   assert.equal(stock.args.prompt, 'проверь код')
@@ -190,7 +193,7 @@ test('a fork with a completed turn in the parent stays silent about history', as
 
 test('a spawn never claims to have inherited anything', async () => {
   const { executor, calls, exec } = makeHost()
-  exec.agent.session.snapshotEvents = () => []
+  exec.agent.session.ownEvents = () => []
   await executor('spawn')({ prompt: 'сделай', description: 'task' }, exec)
   const stock = calls.find((call) => call.step === 'stock')
   assert.equal(stock.args.prompt, 'сделай')
@@ -214,7 +217,7 @@ test('the persona decision compares with the PARENT, not with the tree root', as
     tools: () => ({ get: (name, scope) => (scope === undefined ? null : stock) }),
     log: null
   })
-  const exec = { agent: { id: 'session-caller', session: { id: 'session-caller', snapshotEvents: () => [{ type: 'turn/end' }] } } }
+  const exec = { agent: { id: 'session-caller', session: { id: 'session-caller', ownEvents: () => [{ type: 'turn/end' }] } } }
 
   // Душман → Душман: the parent's persona is already in the inherited history, so no block
   // — even though it differs from the root's.
@@ -247,4 +250,35 @@ test('blank model fields are not forwarded at all', async () => {
   const stock = calls.find((call) => call.step === 'stock')
   assert.equal('provider' in stock.args, false)
   assert.equal('model' in stock.args, false)
+})
+
+test('a same-assistant fork inside the first turn still gets a block: it inherited nothing', async () => {
+  const calls = []
+  const stock = { execute: async (args) => { calls.push(args); return { kind: 'activation' } } }
+  const executor = createDelegationExecutor({
+    pairFor: () => ({ resolved: { assistant: { id: 'a-dushman' }, user: { id: 'u-1' } } }),
+    stateOf: () => ({ assistants: [{ id: 'a-dushman' }] }),
+    pushIntent: (entry) => ({ ...entry, id: 'i' }),
+    dropIntent: () => {},
+    rootOf: () => 'session-root',
+    personaFor: () => '# Важно\n\nТы — Душман',
+    noHistoryNote: 'контекста нет',
+    tools: () => ({ get: (name, scope) => (scope === undefined ? null : stock) }),
+    log: null
+  })
+  // The caller has completed NOTHING of its own: whatever turn/end events its log carries
+  // were inherited from ITS parent, and those do not get seeded further.
+  const exec = {
+    agent: {
+      id: 'c1',
+      session: {
+        id: 'c1',
+        ownEvents: () => [{ type: 'turn/start' }],
+        snapshotEvents: () => [{ type: 'turn/start' }, { type: 'turn/end' }]
+      }
+    }
+  }
+  await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'd' }, exec)
+  assert.match(calls[0].prompt, /^# Важно/, 'no history means the persona has to be stated')
+  assert.match(calls[0].prompt, /контекста нет/)
 })
