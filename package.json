@@ -1,6 +1,6 @@
 {
   "name": "@dr-co/dsh-assistants",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "DSH plugin: assistants, virtual users and pair memory bound to sessions (host part)",
   "type": "module",
   "main": "./index.mjs",
