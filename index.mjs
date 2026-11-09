@@ -286,7 +286,9 @@ export function createPlugin(config = {}, deps = {}) {
         ...(parentSession === null ? {} : {
           parent: parentSession,
           root: store.state.sessions[parentSession]?.root ?? parentSession,
-          kind: 'fork'
+          kind: 'fork',
+          // The persona service exists for forks only: the child inherits context.
+          needContext: true
         }),
         source: 'subagent'
       });
@@ -1163,7 +1165,10 @@ export function createPlugin(config = {}, deps = {}) {
                   ...(intent.assistant === null ? {} : { assistant: intent.assistant }),
                   ...(intent.user === null ? {} : { user: intent.user }),
                   parent: parentSession,
-                  root: intent.root ?? parentSession,
+                  // No inherited context means the child IS its own root: it resolves its
+                  // own pair and its system prompt carries its own persona.
+                  root: intent.needContext === true ? (intent.root ?? parentSession) : sessionId,
+                  ...(intent.needContext === true ? { needContext: true } : {}),
                   kind: intent.kind ?? 'fork',
                   source: 'subagent'
                 });
@@ -1173,12 +1178,16 @@ export function createPlugin(config = {}, deps = {}) {
               // cached conversation. The child's own persona travels in the task text
               // (written by the delegation tool), not here.
               const binding = store.state.sessions[sessionId] ?? {};
+              // A child that inherited nothing renders its OWN persona in its system
+              // prompt: there is no shared prefix to keep, so a block in the task would
+              // only cost tokens. A context-carrying child renders the ROOT's text.
+              const ownPair = binding.needContext !== true;
               // `root` is written by the delegation tools; a binding from an older build
               // has none, so its parent stands in.
-              const rootSession = typeof binding.root === 'string' && binding.root !== ''
-                ? binding.root
-                : parentIdOf(context?.agent);
-              const childRendered = rootSession === null ? null : promptFor(rootSession, null);
+              const rootSession = ownPair
+                ? sessionId
+                : (typeof binding.root === 'string' && binding.root !== '' ? binding.root : parentIdOf(context?.agent));
+              const childRendered = rootSession === null ? null : promptFor(rootSession, ownPair ? context?.agent : null, ownPair ? { child: true } : {});
               sectionStats.lastCall = {
                 ...sectionStats.lastCall,
                 source: childRendered === null ? 'child-unbound' : 'child-root',

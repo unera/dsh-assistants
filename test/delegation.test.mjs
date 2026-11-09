@@ -139,6 +139,7 @@ test('the child persona rides in the task text, and only when it differs from th
   // The intent carries the lineage the binding will be written from.
   assert.equal(intents[0].root, 'session-root')
   assert.equal(intents[0].kind, 'fork')
+  assert.equal(intents[0].needContext, true, 'a fork carries the context flag')
 })
 
 test('inheriting the root persona adds no block: it is already in the system prompt', async () => {
@@ -148,4 +149,17 @@ test('inheriting the root persona adds no block: it is already in the system pro
   assert.equal(stock.args.prompt, 'проверь код')
   assert.equal(calls.some((call) => call.step === 'persona'), false)
   assert.equal(intents[0].assistant, 'a-kesha')
+})
+
+test('a context-free child carries no persona block and is its own root', async () => {
+  const { executor, calls, intents, exec } = makeHost()
+  await executor('spawn')({ assistant: 'a-dushman', prompt: 'сделай', description: 'task' }, exec)
+
+  const stock = calls.find((call) => call.step === 'stock')
+  // No inherited prefix exists, so the persona belongs in the child's own system prompt:
+  // the task text stays exactly as written.
+  assert.equal(stock.args.prompt, 'сделай')
+  assert.equal(calls.some((call) => call.step === 'persona'), false)
+  assert.equal(intents[0].needContext, false)
+  assert.equal(intents[0].root, null, 'no root to inherit: the child is its own root')
 })

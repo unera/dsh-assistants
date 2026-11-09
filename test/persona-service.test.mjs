@@ -119,7 +119,7 @@ test('fork with assistant: chosen persona + parent user, and the bound child ren
   assert.match(prompt, /Имя: UNera\./, 'user of the parent session');
   assert.doesNotMatch(prompt, /Ты Кеша\./);
   assert.deepEqual(store.state.sessions['session-child'], {
-    assistant: 'a-ada', user: 'u-unera', parent: 'session-parent', root: 'session-parent', kind: 'fork', source: 'subagent'
+    assistant: 'a-ada', user: 'u-unera', parent: 'session-parent', root: 'session-parent', needContext: true, kind: 'fork', source: 'subagent'
   });
 
   // A child renders EXACTLY its root's text: that prefix is the prompt-cache key, and
@@ -152,8 +152,8 @@ test('a child with no binding takes the oldest intent of its parent and keeps it
   const child = childOf('session-intent-child');
 
   // Two delegations queued in call order: the child that renders first is the first.
-  store.pushIntent({ parentSession: 'session-parent', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
-  store.pushIntent({ parentSession: 'session-parent', assistant: 'a-kesha', user: 'u-marish', createdAt: Date.now() + 1 });
+  store.pushIntent({ parentSession: 'session-parent', needContext: true, assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
+  store.pushIntent({ parentSession: 'session-parent', needContext: true, assistant: 'a-kesha', user: 'u-marish', createdAt: Date.now() + 1 });
 
   const text = section.text({ agent: child });
   // The intent decides WHO the child is, but its system prompt stays the root's.
@@ -163,7 +163,7 @@ test('a child with no binding takes the oldest intent of its parent and keeps it
 
   // The binding records the lineage: who the child is, its parent and the tree root.
   assert.deepEqual(store.state.sessions['session-intent-child'], {
-    assistant: 'a-ada', user: 'u-unera', parent: 'session-parent', root: 'session-parent', kind: 'fork', source: 'subagent'
+    assistant: 'a-ada', user: 'u-unera', parent: 'session-parent', root: 'session-parent', needContext: true, kind: 'fork', source: 'subagent'
   });
 });
 
@@ -181,10 +181,10 @@ test('a grandchild renders the ROOT prefix, not its own parent persona', () => {
   const mid = { id: 'c-mid', session: { id: 'c-mid', parentSession: 'session-parent', delegationDepth: 1 } };
   const grand = { id: 'c-grand', session: { id: 'c-grand', parentSession: 'c-mid', delegationDepth: 2 } };
 
-  store.pushIntent({ parentSession: 'session-parent', root: 'session-parent', kind: 'fork', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
+  store.pushIntent({ parentSession: 'session-parent', needContext: true, root: 'session-parent', kind: 'fork', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
   assert.equal(section.text({ agent: mid }), rootText, 'the child prefix equals the root prefix');
 
-  store.pushIntent({ parentSession: 'c-mid', root: 'session-parent', kind: 'fork', assistant: 'a-kesha', user: 'u-unera', createdAt: Date.now() + 1 });
+  store.pushIntent({ parentSession: 'c-mid', needContext: true, root: 'session-parent', kind: 'fork', assistant: 'a-kesha', user: 'u-unera', createdAt: Date.now() + 1 });
   assert.equal(section.text({ agent: grand }), rootText, 'the GRANDCHILD still uses the root prefix');
   assert.equal(store.state.sessions['c-grand'].root, 'session-parent');
   assert.equal(store.state.sessions['c-grand'].parent, 'c-mid');
