@@ -1162,16 +1162,18 @@ export function createPlugin(config = {}, deps = {}) {
                   sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child-unbound' };
                   return '';
                 }
+                // A clean child records NO lineage at all: it inherited nothing, so
+                // `parent` and `root` would only invite a lookup upwards. The pair and
+                // the kind are enough to render its own persona.
+                const inherits = intent.needContext === true
                 store.setSession(sessionId, {
                   ...(intent.assistant === null ? {} : { assistant: intent.assistant }),
                   ...(intent.user === null ? {} : { user: intent.user }),
-                  parent: parentSession,
-                  // No inherited context means the child IS its own root: it resolves its
-                  // own pair and its system prompt carries its own persona.
-                  // No inherited context: explicitly no root, so nothing above is even
-                  // considered. The child renders its own pair by its own session id.
-                  root: intent.needContext === true ? (intent.root ?? parentSession) : null,
-                  ...(intent.needContext === true ? { needContext: true } : {}),
+                  ...(inherits ? {
+                    parent: parentSession,
+                    root: intent.root ?? parentSession,
+                    needContext: true
+                  } : {}),
                   kind: intent.kind ?? 'fork',
                   source: 'subagent'
                 });
