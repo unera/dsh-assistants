@@ -232,3 +232,10 @@ test('the fork block is the delta: the assistant card only', async () => {
   assert.doesNotMatch(prompt, /# Список ассистентов и пользователей/, 'no directory');
   assert.ok(prompt.length < 1600, `the delta stays small, got ${prompt.length}`);
 });
+
+test('the delta carries the person card when the root prompt has none', async () => {
+  const { forkDeltaSections } = await import('../lib/assistantsPrompt.mjs')
+  assert.deepEqual(forkDeltaSections({ rootHasUser: true }), ['assistant'], 'a pure delta when the person is inherited');
+  assert.deepEqual(forkDeltaSections({ rootHasUser: false }), ['assistant', 'user'], 'the person travels with the block otherwise');
+  assert.deepEqual(forkDeltaSections(), ['assistant', 'user'], 'unknown root: be safe');
+});

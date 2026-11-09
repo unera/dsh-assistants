@@ -28,7 +28,7 @@ import { createSummariser } from './lib/summary.mjs';
 import { probeServices } from './lib/services.mjs';
 import { resolveAxis as rulesResolve } from './lib/rules.mjs';
 import { findById } from './lib/model.mjs';
-import { FORK_DELTA_SECTIONS } from './lib/assistantsPrompt.mjs';
+import { forkDeltaSections } from './lib/assistantsPrompt.mjs';
 import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { DEFAULT_LIMIT } from './lib/prompt.mjs';
@@ -334,7 +334,10 @@ export function createPlugin(config = {}, deps = {}) {
       }
       return sessionId;
     },
-    personaFor: ({ assistantId, userId }) => wrapPersonaSwitch(assistantsPrompt({
+    // `rootSession` lets the block notice that the prompt the child inherited has no person
+    // card (the root's user did not resolve). Then the person is repeated here — a child
+    // that knows neither name is worse than a slightly longer block.
+    personaFor: ({ assistantId, userId, rootSession }) => wrapPersonaSwitch(assistantsPrompt({
       store,
       memoryStore,
       assistantId,
@@ -344,8 +347,11 @@ export function createPlugin(config = {}, deps = {}) {
       memoryBanks: settings.memoryBanks,
       // The fork block is the DELTA: name, id, aliases and the admin persona text. The
       // person card, memory rules and launch instructions are already in the inherited
-      // system prompt, and repeating them taxes every turn of the child.
-      sections: FORK_DELTA_SECTIONS
+      // system prompt, and repeating them taxes every turn of the child — UNLESS that
+      // prompt has no person at all, and then the delta has to carry it.
+      sections: forkDeltaSections({
+        rootHasUser: rootSession !== null && rootSession !== undefined && (pairFor(rootSession)?.resolved?.user ?? null) !== null
+      })
     }).text, settings.promptLanguage, { name: findById(store.state.assistants, assistantId)?.name ?? '' }),
     noHistoryNote: forkWithoutHistoryNote(settings.promptLanguage),
     tools: () => liveServiceOf('tools'),
