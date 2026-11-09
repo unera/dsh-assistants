@@ -50,10 +50,10 @@ test('the switch names who started the task', () => {
     launcher: { name: 'Душман Переделычев', id: 'a-obu7ph' }
   })
   assert.match(block, /Ты — Сергей Дебагов\. Имя в системном промпте не твоё\./)
-  assert.match(block, /Тебя запустил Душман Переделычев \(a-obu7ph\)\./)
+  assert.match(block, /Тебя запустил Душман Переделычев \(a-obu7ph\) — другой ассистент\./)
   // Without a launcher the line is absent rather than empty.
   assert.doesNotMatch(wrapPersonaSwitch('# кто ты', 'ru', { name: 'Сергей Дебагов' }), /Тебя запустил/)
-  assert.match(wrapPersonaSwitch('# кто ты', 'en', { name: 'X', launcher: { name: 'Y', id: 'z' } }), /You were started by Y \(z\)\./)
+  assert.match(wrapPersonaSwitch('# кто ты', 'en', { name: 'X', launcher: { name: 'Y', id: 'z' } }), /You were started by Y \(z\) — another assistant\./)
 })
 
 test('the block names the interlocutor, so the launcher is not mistaken for the person', () => {
@@ -62,11 +62,14 @@ test('the block names the interlocutor, so the launcher is not mistaken for the 
     launcher: { name: 'Кеша', id: 'a-d85lp1' },
     person: { name: 'UNera', id: 'u-pg6buw' }
   })
-  assert.match(block, /Твой собеседник — UNera \(u-pg6buw\)\. Это не тот, кто тебя запустил\./)
-  assert.match(block, /Тебя запустил Кеша \(a-d85lp1\)\./)
+  assert.match(block, /Твой собеседник — UNera \(u-pg6buw\)\./)
+  assert.match(block, /Тебя запустил Кеша \(a-d85lp1\) — другой ассистент\./)
   // With no person (an unresolved user) the line is absent rather than wrong.
   assert.doesNotMatch(wrapPersonaSwitch('# кто ты', 'ru', { name: 'X', launcher: { name: 'Y', id: 'z' } }), /Твой собеседник/)
   // Same name as the launcher: no "it is not the one who started you" note.
   const same = wrapPersonaSwitch('# кто ты', 'ru', { name: 'X', launcher: { name: 'UNera', id: 'u' }, person: { name: 'UNera', id: 'u' } })
-  assert.doesNotMatch(same, /не тот, кто тебя запустил/)
+  assert.doesNotMatch(same, /другой ассистент/)
+  // Aliases ride along with the id: the person is named the way the prompt names it.
+  const aliased = wrapPersonaSwitch('# кто ты', 'ru', { name: 'X', person: { name: 'UNera', aliases: ['Dmitry'], id: 'u-pg6buw' } })
+  assert.match(aliased, /Твой собеседник — UNera \(Dmitry, u-pg6buw\)\./)
 })
