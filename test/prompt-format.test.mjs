@@ -14,6 +14,12 @@ test('the persona switch demotes headings and closes before the task', () => {
   assert.equal(demoteHeadings('###### six'), '###### six', 'level 6 cannot go deeper')
   assert.equal(wrapPersonaSwitch('', 'ru'), '')
   assert.equal(wrapPersonaSwitch('   ', 'ru'), '')
+  // The root persona sits in the system prompt, so the block names the winner.
+  const named = wrapPersonaSwitch('# кто ты', 'ru', { name: 'Душман Переделычев' })
+  assert.match(named, /Ты — Душман Переделычев\. Имя в системном промпте не твоё/)
+  assert.match(wrapPersonaSwitch('# кто ты', 'en', { name: 'Dushman' }), /You are Dushman\. The name in the system prompt is not yours/)
+  // No name, no line: an empty name must not render "Ты — ."
+  assert.doesNotMatch(wrapPersonaSwitch('# кто ты', 'ru', { name: '  ' }), /Ты —/)
 })
 
 test('the switch speaks the session language', () => {

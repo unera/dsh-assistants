@@ -330,7 +330,7 @@ export function createPlugin(config = {}, deps = {}) {
       language: settings.promptLanguage,
       memoryBanks: settings.memoryBanks,
       child: true
-    }).text, settings.promptLanguage),
+    }).text, settings.promptLanguage, { name: findById(store.state.assistants, assistantId)?.name ?? '' }),
     tools: () => liveServiceOf('tools'),
     log
   });
