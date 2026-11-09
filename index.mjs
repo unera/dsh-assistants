@@ -36,7 +36,7 @@ import {
   createDelegationExecutor,
   delegationToolDefinitions
 } from './lib/delegation.mjs'
-import { wrapPersonaSwitch } from './lib/prompt.mjs'
+import { forkWithoutHistoryNote, wrapPersonaSwitch } from './lib/prompt.mjs'
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
 import { assistantsPrompt } from './lib/assistantsPrompt.mjs';
 import { LocalEmbedder } from './lib/embedder.mjs';
@@ -333,6 +333,7 @@ export function createPlugin(config = {}, deps = {}) {
       memoryBanks: settings.memoryBanks,
       child: true
     }).text, settings.promptLanguage, { name: findById(store.state.assistants, assistantId)?.name ?? '' }),
+    noHistoryNote: forkWithoutHistoryNote(settings.promptLanguage),
     tools: () => liveServiceOf('tools'),
     log
   });

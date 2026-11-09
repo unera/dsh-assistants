@@ -41,10 +41,15 @@ const makeHost = ({ startFails = false, stockMissing = false } = {}) => {
     stateOf: () => ({ assistants }),
     pushIntent: (entry) => { const stored = { ...entry, id: `i-${intents.length}` }; intents.push(stored); return stored },
     dropIntent: (id) => { const index = intents.findIndex((item) => item.id === id); if (index >= 0) intents.splice(index, 1) },
+    noHistoryNote: 'Контекста у тебя нет: сессия, из которой тебя запустили, ещё не завершила ни одного хода, поэтому наследовать было нечего. Работай по тексту задания.',
     tools: () => tools,
     log: null
   })
-  const exec = { agent: { id: 'session-parent', session: { id: 'session-parent' } }, signal: undefined }
+  // Default: the parent has finished a turn, so a fork really does inherit something.
+  const exec = {
+    agent: { id: 'session-parent', session: { id: 'session-parent', snapshotEvents: () => [{ type: 'turn/end' }] } },
+    signal: undefined
+  }
   return { executor, calls, intents, exec }
 }
 
@@ -164,4 +169,29 @@ test('a context-free child carries no persona block and is its own root', async 
   assert.equal(calls.some((call) => call.step === 'persona'), false)
   assert.equal(intents[0].needContext, false)
   assert.equal(intents[0].root, null, 'no root to inherit: the child is its own root')
+})
+
+test('a fork with nothing to inherit says so in the task', async () => {
+  const { executor, calls, exec } = makeHost()
+  exec.agent.session.snapshotEvents = () => [{ type: 'turn/start' }]
+  await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
+  const stock = calls.find((call) => call.step === 'stock')
+  assert.match(stock.args.prompt, /^Контекста у тебя нет/, 'the child is told there is no history')
+  assert.match(stock.args.prompt, /проверь код$/)
+})
+
+test('a fork with a completed turn in the parent stays silent about history', async () => {
+  const { executor, calls, exec } = makeHost()
+  exec.agent.session.snapshotEvents = () => [{ type: 'turn/start' }, { type: 'turn/end' }]
+  await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
+  const stock = calls.find((call) => call.step === 'stock')
+  assert.equal(stock.args.prompt, 'проверь код')
+})
+
+test('a spawn never claims to have inherited anything', async () => {
+  const { executor, calls, exec } = makeHost()
+  exec.agent.session.snapshotEvents = () => []
+  await executor('spawn')({ prompt: 'сделай', description: 'task' }, exec)
+  const stock = calls.find((call) => call.step === 'stock')
+  assert.equal(stock.args.prompt, 'сделай')
 })
