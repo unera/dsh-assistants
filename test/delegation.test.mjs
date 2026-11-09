@@ -57,12 +57,10 @@ test('the intent is queued before the stock transport is called', async () => {
   const { executor, calls, intents, exec } = makeHost()
   const value = await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'review' }, exec)
   assert.deepEqual(value, { kind: 'activation', subagentId: 'child-1' })
-  // The pair is resolved WITH the calling agent: transport lives on it. The second
-  // lookup resolves the ROOT's assistant to decide whether a persona block is needed.
+  // The pair is resolved WITH the calling agent: transport lives on it. That single lookup
+  // is enough — the persona decision compares with the PARENT, not with the root.
   assert.deepEqual(calls[0], { step: 'pair', sessionId: 'session-parent', agent: exec.agent })
-  // The root lookup deliberately gets NO agent: passing the caller merged its keys in and
-  // answered with the caller's persona (the depth-2 bug).
-  assert.deepEqual(calls[1], { step: 'pair', sessionId: 'session-root', agent: null })
+  assert.equal(calls.filter((call) => call.step === 'pair').length, 1, 'no root lookup any more')
   const stock = calls.find((call) => call.step === 'stock')
   assert.match(stock.args.prompt, /проверь$/)
   assert.equal(stock.args.description, 'review')
@@ -198,33 +196,38 @@ test('a spawn never claims to have inherited anything', async () => {
   assert.equal(stock.args.prompt, 'сделай')
 })
 
-test('the root assistant is resolved without the caller, so a nested fork gets its block', async () => {
+test('the persona decision compares with the PARENT, not with the tree root', async () => {
   const calls = []
-  const intents = []
   const stock = { execute: async (args) => { calls.push(args); return { kind: 'activation', subagentId: 'x' } } }
-  // The parent is a CHILD (Душман) whose own binding differs from the root's (Кеша).
+  // Root is Кеша; the caller is Душман, itself a fork child.
   const pairs = {
     'session-caller': { resolved: { assistant: { id: 'a-dushman' }, user: { id: 'u-1' } } },
     'session-root': { resolved: { assistant: { id: 'a-kesha' }, user: { id: 'u-1' } } }
   }
-  const executor = createDelegationExecutor({
-    pairFor: (sessionId, agent) => {
-      // Mimic the real registry: an agent-scoped lookup merges the caller's keys in.
-      const key = agent !== undefined && agent !== null ? sessionId : sessionId
-      return pairs[key] ?? pairs['session-caller']
-    },
+  const make = () => createDelegationExecutor({
+    pairFor: (sessionId) => pairs[sessionId] ?? pairs['session-caller'],
     stateOf: () => ({ assistants: [{ id: 'a-kesha' }, { id: 'a-dushman' }, { id: 'a-sergey' }] }),
-    pushIntent: (entry) => { intents.push(entry); return { ...entry, id: 'i' } },
+    pushIntent: (entry) => ({ ...entry, id: 'i' }),
     dropIntent: () => {},
     rootOf: () => 'session-root',
-    personaFor: () => '# Важно\n\nТы — Сергей',
+    personaFor: () => '# Важно\n\nТы — другой ассистент',
     tools: () => ({ get: (name, scope) => (scope === undefined ? null : stock) }),
     log: null
   })
   const exec = { agent: { id: 'session-caller', session: { id: 'session-caller', snapshotEvents: () => [{ type: 'turn/end' }] } } }
-  await executor('fork')({ assistant: 'a-sergey', prompt: 'проверь', description: 'review' }, exec)
-  assert.match(calls[0].prompt, /^# Важно/, 'Сергей differs from the ROOT, so the block is required')
-  assert.equal(intents[0].root, 'session-root')
+
+  // Душман → Душман: the parent's persona is already in the inherited history, so no block
+  // — even though it differs from the root's.
+  await make()('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'd' }, exec)
+  assert.equal(calls[0].prompt, 'проверь', 'no block for an unchanged persona')
+
+  // Душман → Сергей: a different persona has to be stated.
+  await make()('fork')({ assistant: 'a-sergey', prompt: 'проверь', description: 'd' }, exec)
+  assert.match(calls[1].prompt, /^# Важно/, 'a changed persona is stated')
+
+  // Душман → Кеша (the root): also a change, and history says Душман, so it must be stated.
+  await make()('fork')({ assistant: 'a-kesha', prompt: 'проверь', description: 'd' }, exec)
+  assert.match(calls[2].prompt, /^# Важно/)
 })
 
 test('model selection travels through our tools, so a persona does not cost a model choice', async () => {
