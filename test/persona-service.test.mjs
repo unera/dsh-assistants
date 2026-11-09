@@ -216,3 +216,19 @@ test('a grandchild renders the ROOT prefix, not its own parent persona', () => {
   assert.equal(store.state.sessions['c-grand'].root, 'session-parent');
   assert.equal(store.state.sessions['c-grand'].parent, 'c-mid');
 });
+
+test('the fork block is the delta: the assistant card only', async () => {
+  const { store, section, plugin, home } = mounted();
+  const prompt = (await import('../lib/assistantsPrompt.mjs')).assistantsPrompt({
+    store: plugin.store ?? store,
+    assistantId: 'a-ada',
+    userId: 'u-unera',
+    sections: (await import('../lib/assistantsPrompt.mjs')).FORK_DELTA_SECTIONS
+  }).text;
+  assert.match(prompt, /Твоё имя — Ада/, 'who the child is');
+  assert.match(prompt, /Твой id — a-ada/);
+  assert.doesNotMatch(prompt, /Твой собеседник|Имя — UNera/, 'the person card is not repeated');
+  assert.doesNotMatch(prompt, /как вести память/, 'memory rules are not repeated');
+  assert.doesNotMatch(prompt, /# Список ассистентов и пользователей/, 'no directory');
+  assert.ok(prompt.length < 1600, `the delta stays small, got ${prompt.length}`);
+});

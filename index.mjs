@@ -28,6 +28,7 @@ import { createSummariser } from './lib/summary.mjs';
 import { probeServices } from './lib/services.mjs';
 import { resolveAxis as rulesResolve } from './lib/rules.mjs';
 import { findById } from './lib/model.mjs';
+import { FORK_DELTA_SECTIONS } from './lib/assistantsPrompt.mjs';
 import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { DEFAULT_LIMIT } from './lib/prompt.mjs';
@@ -341,7 +342,10 @@ export function createPlugin(config = {}, deps = {}) {
       limit: settings.childPromptLimit,
       language: settings.promptLanguage,
       memoryBanks: settings.memoryBanks,
-      child: true
+      // The fork block is the DELTA: name, id, aliases and the admin persona text. The
+      // person card, memory rules and launch instructions are already in the inherited
+      // system prompt, and repeating them taxes every turn of the child.
+      sections: FORK_DELTA_SECTIONS
     }).text, settings.promptLanguage, { name: findById(store.state.assistants, assistantId)?.name ?? '' }),
     noHistoryNote: forkWithoutHistoryNote(settings.promptLanguage),
     tools: () => liveServiceOf('tools'),

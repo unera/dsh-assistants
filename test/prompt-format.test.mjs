@@ -36,3 +36,10 @@ test('headings inside fences stay untouched even with several fences', () => {
   assert.match(demoted, /^# четыре$/m)
   assert.match(demoted, /^## пять$/m)
 })
+
+test('the card footer does not turn into a second closing heading', () => {
+  const wrapped = wrapPersonaSwitch('# кто ты\n\nТекст.\n\n# Далее\n', 'ru', { name: 'Душман' })
+  assert.doesNotMatch(wrapped, /## Далее/, 'the card footer is stripped before demotion')
+  assert.equal((wrapped.match(/# Далее/g) ?? []).length, 1, 'exactly one closing heading')
+  assert.match(wrapped, /\n# Далее$/)
+})
