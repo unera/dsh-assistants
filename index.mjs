@@ -1167,7 +1167,9 @@ export function createPlugin(config = {}, deps = {}) {
                   parent: parentSession,
                   // No inherited context means the child IS its own root: it resolves its
                   // own pair and its system prompt carries its own persona.
-                  root: intent.needContext === true ? (intent.root ?? parentSession) : sessionId,
+                  // No inherited context: explicitly no root, so nothing above is even
+                  // considered. The child renders its own pair by its own session id.
+                  root: intent.needContext === true ? (intent.root ?? parentSession) : null,
                   ...(intent.needContext === true ? { needContext: true } : {}),
                   kind: intent.kind ?? 'fork',
                   source: 'subagent'

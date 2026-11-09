@@ -110,6 +110,8 @@ test('both tools carry the assistant parameter and a valid schema', () => {
     assert.equal(definition.parameters.type, 'object')
     assert.ok(definition.parameters.properties.assistant)
     assert.deepEqual(definition.parameters.required, ['prompt', 'description'])
+    // Two delegations must never interleave: the intent queue is order-based.
+    assert.equal(definition.isConcurrencySafe(), false)
     // `ctx.tools.register` forwards parameters to the provider unchanged, so the
     // short defineTool form (`required: true` inside a property) must never appear.
     for (const property of Object.values(definition.parameters.properties)) {

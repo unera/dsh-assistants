@@ -137,6 +137,19 @@ test('fork with unknown assistant: empty prompt', async () => {
   assert.equal(await persona.resolve('a-none', { parent, child: {} }), '');
 });
 
+test('a context-free child renders its own persona and records no root', () => {
+  const { store, section } = mounted();
+  store.pushIntent({ parentSession: 'session-parent', needContext: false, kind: 'spawn', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
+  const child = childOf('session-spawn-child');
+  const text = section.text({ agent: child });
+  assert.match(text, /Ты Ада\./, 'the child persona, not the root one');
+  const binding = store.state.sessions['session-spawn-child'];
+  // Absent rather than null: `setSession` drops an empty root, and absence is exactly
+  // "nothing is inherited".
+  assert.equal(binding.root, undefined, 'no root is inherited');
+  assert.equal(binding.needContext, undefined);
+});
+
 test('a child without a binding gets no plugin section (spawn, nested, plain fork)', () => {
   const { section } = mounted();
   // The live host shape: header fields live under session.header.
