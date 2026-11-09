@@ -226,3 +226,22 @@ test('the root assistant is resolved without the caller, so a nested fork gets i
   assert.match(calls[0].prompt, /^# Важно/, 'Сергей differs from the ROOT, so the block is required')
   assert.equal(intents[0].root, 'session-root')
 })
+
+test('model selection travels through our tools, so a persona does not cost a model choice', async () => {
+  const { executor, calls, exec } = makeHost()
+  await executor('spawn')({
+    prompt: 'сделай', description: 'task', provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoning_effort: 'high'
+  }, exec)
+  const stock = calls.find((call) => call.step === 'stock')
+  assert.equal(stock.args.provider, 'deepseek-official')
+  assert.equal(stock.args.model, 'deepseek-v4-pro')
+  assert.equal(stock.args.reasoning_effort, 'high')
+})
+
+test('blank model fields are not forwarded at all', async () => {
+  const { executor, calls, exec } = makeHost()
+  await executor('spawn')({ prompt: 'сделай', description: 'task', provider: '   ', model: '' }, exec)
+  const stock = calls.find((call) => call.step === 'stock')
+  assert.equal('provider' in stock.args, false)
+  assert.equal('model' in stock.args, false)
+})

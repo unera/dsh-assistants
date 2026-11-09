@@ -322,7 +322,17 @@ export function createPlugin(config = {}, deps = {}) {
     dropIntent: (id) => store.dropIntent(id),
     // The root decides the shared system prompt; a session that is nobody's child is
     // its own root.
-    rootOf: (sessionId) => store.state.sessions[sessionId]?.root ?? sessionId,
+    // A session id can be spelled with or without the `session-` prefix: the child's
+    // header carries one form while our bindings may key the other. Reading the store by
+    // a single spelling silently returned the session itself, which made a grandchild
+    // inherit its father instead of the root.
+    rootOf: (sessionId) => {
+      for (const key of [sessionId, `session-${String(sessionId).replace(/^session-/, '')}`]) {
+        const entry = store.state.sessions[key];
+        if (entry?.root !== undefined && entry.root !== null && entry.root !== '') return entry.root;
+      }
+      return sessionId;
+    },
     personaFor: ({ assistantId, userId }) => wrapPersonaSwitch(assistantsPrompt({
       store,
       memoryStore,
@@ -585,7 +595,9 @@ export function createPlugin(config = {}, deps = {}) {
     };
     log?.info?.(
       `[dsh-assistants] assistant-section: agent=${lastRender.current.agent ?? '-'} chars=${rendered.text.length} ` +
-        `source=${source} key=${lastRender.current.session ?? '-'}`
+        // `source` is where the PAIR came from; `section` is which branch of the renderer ran.
+        // Without the second one a `child-root` line reads like "the rules answered for a child".
+        `source=${source} section=${sectionStats.lastCall?.source ?? '-'} key=${lastRender.current.session ?? '-'}`
     );
     return rendered;
   }

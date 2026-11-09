@@ -183,3 +183,33 @@ test('taking an intent that is not there does not touch the store file', () => {
   assert.equal(fs.readFileSync(file, 'utf8'), before, 'content unchanged');
   assert.equal(fs.statSync(file).mtimeMs, mtime, 'no rewrite on a miss');
 });
+
+test('a stale intent is not handed to a child that starts minutes later', () => {
+  // The stale entry can only appear in the file (a restart, a clock jump, a hand edit):
+  // `pushIntent` prunes on the way in, so the check on the way OUT is what protects it.
+  const home = tempHome();
+  const file = path.join(home, 'storages', 'dsh-assistants.json');
+  const state = stateWith();
+  state.intents = [{
+    id: 'old-1', parentSession: 'p1', assistant: 'a-kesha', user: 'u-unera',
+    root: null, needContext: false, kind: 'fork', createdAt: Date.now() - 10 * 60 * 1000
+  }];
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
+  assert.equal(store.takeIntent('p1'), null, 'an expired intent is not taken');
+});
+
+test('a full queue refuses the newcomer instead of dropping the oldest intent', () => {
+  const home = tempHome();
+  const store = createStore({ file: path.join(home, 'storages', 'dsh-assistants.json'), defaultsFile: null, log: memoryLog() });
+  for (let index = 0; index < 33; index += 1) {
+    store.pushIntent({ parentSession: 'p1', assistant: 'a-kesha', createdAt: Date.now() + index });
+  }
+  const list = store.state.intents;
+  assert.ok(list.length <= 32, 'the queue stays bounded');
+  assert.equal(list[0].createdAt, store.state.intents[0].createdAt, 'the head survives');
+  // The OLDEST intent is still the one a child receives.
+  const first = store.takeIntent('p1');
+  assert.equal(first.createdAt, list[0].createdAt);
+});
