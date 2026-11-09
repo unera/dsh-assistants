@@ -3,9 +3,10 @@ import test from 'node:test'
 
 import {
   DELEGATION_TOOL_NAMES,
+  STOCK_TOOL,
   createDelegationExecutor,
   delegationToolDefinitions,
-  probeDelegation
+  probeStockTransport
 } from '../lib/delegation.mjs'
 
 const assistants = [
@@ -13,76 +14,76 @@ const assistants = [
   { id: 'a-dushman', name: 'Душман', prompt: 'p2' }
 ]
 
-const makeHost = ({ failStart = false, providers = 'ok' } = {}) => {
+const makeHost = ({ startFails = false, stockMissing = false } = {}) => {
   const calls = []
-  const bindings = new Map()
-  const host = {
-    startActivation: async (spec) => {
-      calls.push({ step: 'start', spec, boundAtStart: bindings.get(spec.childId) ?? null })
-      if (failStart) throw new Error('start failed')
-      return { childId: spec.childId, messageId: 'm1' }
-    },
-    resolveMaxDepth: () => 2,
-    getProvider: (name) => {
-      if (providers === 'missing') return null
-      const base = name === 'spawn'
-        ? { inheritsParentContext: false, capabilities: { agentPreset: true } }
-        : { inheritsParentContext: true, capabilities: { agentPreset: false } }
-      return { ...base, prepareContinuable: () => ({}) }
+  const intents = []
+  const stock = {
+    name: STOCK_TOOL.fork,
+    execute: async (args, exec) => {
+      calls.push({ step: 'stock', args, agent: exec?.agent ?? null })
+      if (startFails) throw new Error('transport failed')
+      return { kind: 'activation', subagentId: 'child-1' }
     }
+  }
+  const tools = {
+    get: (name, scope) => (stockMissing ? null : (scope === undefined ? null : stock))
   }
   const executor = createDelegationExecutor({
     pairFor: () => ({ resolved: { assistant: assistants[0], user: { id: 'u-1' } } }),
     stateOf: () => ({ assistants }),
-    bindSession: (id, binding) => { bindings.set(id, binding) },
-    unbindSession: (id) => { bindings.delete(id); calls.push({ step: 'unbind', id }) },
-    subagents: () => host,
+    pushIntent: (entry) => { const stored = { ...entry, id: `i-${intents.length}` }; intents.push(stored); return stored },
+    dropIntent: (id) => { const index = intents.findIndex((item) => item.id === id); if (index >= 0) intents.splice(index, 1) },
+    tools: () => tools,
     log: null
   })
-  const exec = { agent: { session: { id: 'session-parent' } }, signal: undefined }
-  return { executor, calls, bindings, exec }
+  const exec = { agent: { id: 'session-parent', session: { id: 'session-parent' } }, signal: undefined }
+  return { executor, calls, intents, exec }
 }
 
-test('fork binds the assistant before the host starts the child', async () => {
-  const { executor, calls, bindings, exec } = makeHost()
+test('the intent is queued before the stock transport is called', async () => {
+  const { executor, calls, intents, exec } = makeHost()
   const value = await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'review' }, exec)
-  assert.equal(value.kind, 'activation')
+  assert.deepEqual(value, { kind: 'activation', subagentId: 'child-1' })
   assert.equal(calls.length, 1)
-  const started = calls[0]
-  assert.equal(started.spec.provider, 'fork')
-  assert.equal(started.spec.request.parent, exec.agent)
-  assert.equal(started.spec.request.maxDepth, 2)
-  // The binding existed when the host was asked to start: that is the whole point.
-  assert.deepEqual(started.boundAtStart, { assistant: 'a-dushman', user: 'u-1', source: 'subagent' })
-  assert.equal(value.subagentId, started.spec.childId)
-  assert.ok(bindings.has(value.subagentId))
+  assert.deepEqual(calls[0].args, { prompt: 'проверь', description: 'review' })
+  // The stock tool is asked with the same agent, so the host still knows the parent.
+  assert.equal(calls[0].agent, exec.agent)
+  assert.equal(intents.length, 1)
+  assert.deepEqual(
+    { parentSession: intents[0].parentSession, assistant: intents[0].assistant, user: intents[0].user },
+    { parentSession: 'session-parent', assistant: 'a-dushman', user: 'u-1' }
+  )
 })
 
-test('spawn uses the spawn provider and can inherit the parent persona', async () => {
-  const { executor, calls, exec } = makeHost()
-  await executor('spawn')({ prompt: 'сделай', description: 'task' }, exec)
-  assert.equal(calls[0].spec.provider, 'spawn')
-  assert.equal(calls[0].boundAtStart.assistant, 'a-kesha')
+test('a failed start drops the intent again', async () => {
+  const { executor, intents, exec } = makeHost({ startFails: true })
+  await assert.rejects(() => executor('fork')({ prompt: 'x', description: 'd' }, exec), /transport failed/)
+  assert.equal(intents.length, 0)
 })
 
-test('unknown assistant is rejected with the known ids', async () => {
-  const { executor, calls, exec } = makeHost()
+test('an omitted assistant inherits the parent persona through the queue', async () => {
+  const { executor, intents, calls, exec } = makeHost()
+  await executor('spawn')({ prompt: 'x', description: 'd' }, exec)
+  // Children are never resolved by rules, so "inherit" has to be an explicit intent:
+  // without it the child would render no persona at all.
+  assert.equal(intents.length, 1)
+  assert.equal(intents[0].assistant, 'a-kesha')
+  assert.equal(intents[0].parentSession, 'session-parent')
+  assert.equal(calls.length, 1)
+})
+
+test('unknown assistant is rejected before anything is queued or called', async () => {
+  const { executor, intents, calls, exec } = makeHost()
   await assert.rejects(
     () => executor('fork')({ assistant: 'a-nobody', prompt: 'x', description: 'd' }, exec),
     /unknown assistant "a-nobody".*a-dushman/s
   )
+  assert.equal(intents.length, 0)
   assert.equal(calls.length, 0)
 })
 
-test('a failed start rolls the binding back', async () => {
-  const { executor, calls, bindings, exec } = makeHost({ failStart: true })
-  await assert.rejects(() => executor('fork')({ prompt: 'x', description: 'd' }, exec), /start failed/)
-  assert.equal(bindings.size, 0)
-  assert.equal(calls.some((call) => call.step === 'unbind'), true)
-})
-
-test('a host without the contract refuses instead of delegating blind', async () => {
-  const { executor, exec } = makeHost({ providers: 'missing' })
+test('a host without the stock tool refuses instead of delegating blind', async () => {
+  const { executor, exec } = makeHost({ stockMissing: true })
   await assert.rejects(
     () => executor('fork')({ prompt: 'x', description: 'd' }, exec),
     /delegation is unavailable on this host/
@@ -104,18 +105,11 @@ test('both tools carry the assistant parameter and a valid schema', () => {
   }
 })
 
-test('the contract probe reports what it is missing', () => {
-  assert.equal(probeDelegation({ subagents: null }).ok, false)
-  const missing = probeDelegation({ subagents: { getProvider: () => null } })
+test('the transport probe reports a missing stock tool', () => {
+  assert.equal(probeStockTransport({ tools: null, agent: {}, kind: 'fork' }).ok, false)
+  const missing = probeStockTransport({ tools: { get: () => null }, agent: {}, kind: 'fork' })
   assert.equal(missing.ok, false)
-  assert.equal(missing.violations.some((v) => v.includes('startActivation')), true)
-  const host = {
-    startActivation: async () => ({}),
-    getProvider: (name) => ({
-      inheritsParentContext: name === 'fork',
-      capabilities: { agentPreset: name === 'spawn' },
-      prepareContinuable: () => ({})
-    })
-  }
-  assert.equal(probeDelegation({ subagents: host }).ok, true)
+  assert.match(missing.violations[0], /stock tool "subagent_fork"/)
+  const present = probeStockTransport({ tools: { get: (name, scope) => (scope === undefined ? null : { execute: () => {} }) }, agent: {}, kind: 'fork' })
+  assert.equal(present.ok, true)
 })

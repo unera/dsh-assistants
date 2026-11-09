@@ -145,3 +145,33 @@ test('a child without a binding gets no plugin section (spawn, nested, plain for
   assert.equal(section.text({ agent: { id: 's-deep', session: { id: 's-deep', delegationDepth: 2 } } }), '');
   assert.equal(section.text({ agent: { id: 's-p', session: { id: 's-p', parentSession: 'session-parent' } } }), '');
 });
+
+test('a child with no binding takes the oldest intent of its parent and keeps it', async () => {
+  const { store, section } = mounted();
+  const child = childOf('session-intent-child');
+
+  // Two delegations queued in call order: the child that renders first is the first.
+  store.pushIntent({ parentSession: 'session-parent', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
+  store.pushIntent({ parentSession: 'session-parent', assistant: 'a-kesha', user: 'u-marish', createdAt: Date.now() + 1 });
+
+  const text = section.text({ agent: child });
+  assert.match(text, /Ты Ада\./, 'the oldest intent wins');
+  assert.match(text, /Имя: UNera\./);
+  assert.doesNotMatch(text, /# Список ассистентов и пользователей/, 'no directory for a child');
+
+  // The intent is consumed and the binding persists, so later turns stay Ада even
+  // after the queue is empty.
+  assert.equal(store.state.intents.length, 1);
+  assert.deepEqual(store.state.sessions['session-intent-child'], {
+    assistant: 'a-ada', user: 'u-unera', source: 'subagent'
+  });
+  assert.match(section.text({ agent: child }), /Ты Ада\./);
+});
+
+test('an intent for another parent never binds this child', () => {
+  const { store, section } = mounted();
+  store.pushIntent({ parentSession: 'session-elsewhere', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
+  assert.equal(section.text({ agent: childOf('session-orphan-child') }), '');
+  // Untouched, because nothing took it.
+  assert.equal(store.state.intents.length, 1);
+});

@@ -122,3 +122,53 @@ test('the store survives a persona that references a missing default', () => {
   assert.match(log.text(), /does not exist/);
   store.stop();
 });
+
+test('delegation intents are taken oldest-first and only for their own parent', () => {
+  const home = tempHome();
+  const file = path.join(home, 'storages', 'dsh-assistants.json');
+  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
+
+  const base = Date.now();
+  store.pushIntent({ parentSession: 'p-1', assistant: 'a-first', user: 'u-1', createdAt: base });
+  store.pushIntent({ parentSession: 'p-2', assistant: 'a-other', user: null, createdAt: base + 1 });
+  store.pushIntent({ parentSession: 'p-1', assistant: 'a-second', user: 'u-1', createdAt: base + 2 });
+
+  // Oldest of this parent wins, regardless of insertion interleaving.
+  assert.equal(store.takeIntent('p-1').assistant, 'a-first');
+  assert.equal(store.takeIntent('p-1').assistant, 'a-second');
+  // The other parent's intent is untouched, and an empty queue yields null.
+  assert.equal(store.takeIntent('p-1'), null);
+  assert.equal(store.takeIntent('p-2').assistant, 'a-other');
+  assert.equal(store.takeIntent('p-2'), null);
+});
+
+test('a delegation intent does not survive long and cannot pile up', () => {
+  const home = tempHome();
+  const file = path.join(home, 'storages', 'dsh-assistants.json');
+  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
+
+  // Older than the TTL: pruned on the next push, so a stale persona cannot leak
+  // into a child that starts minutes later.
+  store.pushIntent({ parentSession: 'p-1', assistant: 'a-stale', user: null, createdAt: Date.now() - 10 * 60 * 1000 });
+  store.pushIntent({ parentSession: 'p-1', assistant: 'a-fresh', user: null, createdAt: Date.now() });
+  assert.equal(store.takeIntent('p-1').assistant, 'a-fresh');
+  assert.equal(store.takeIntent('p-1'), null);
+
+  // The queue keeps at most 32 entries.
+  for (let index = 0; index < 50; index += 1) {
+    store.pushIntent({ parentSession: 'p-1', assistant: `a-${index}`, user: null, createdAt: Date.now() + index });
+  }
+  assert.equal(store.state.intents.length, 32);
+});
+
+test('dropping one intent leaves the rest of the queue alone', () => {
+  const home = tempHome();
+  const file = path.join(home, 'storages', 'dsh-assistants.json');
+  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
+
+  const base = Date.now();
+  const kept = store.pushIntent({ parentSession: 'p-1', assistant: 'a-keep', user: null, createdAt: base });
+  const dropped = store.pushIntent({ parentSession: 'p-1', assistant: 'a-drop', user: null, createdAt: base + 1 });
+  store.dropIntent(dropped.id);
+  assert.equal(store.takeIntent('p-1').id, kept.id);
+});

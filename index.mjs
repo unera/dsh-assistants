@@ -34,8 +34,7 @@ import { DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
 import {
   createDelegationExecutor,
-  delegationToolDefinitions,
-  probeDelegation
+  delegationToolDefinitions
 } from './lib/delegation.mjs'
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
 import { assistantsPrompt } from './lib/assistantsPrompt.mjs';
@@ -308,12 +307,11 @@ export function createPlugin(config = {}, deps = {}) {
   const delegation = createDelegationExecutor({
     pairFor: (sessionId) => pairFor(sessionId),
     stateOf: () => store.state,
-    bindSession: (sessionId, binding) => store.setSession(sessionId, binding),
-    unbindSession: (sessionId) => store.setSession(sessionId, null),
-    subagents: () => liveServiceOf('subagents'),
+    pushIntent: (entry) => store.pushIntent(entry),
+    dropIntent: (id) => store.dropIntent(id),
+    tools: () => liveServiceOf('tools'),
     log
   });
-  const delegationReady = () => probeDelegation({ subagents: liveServiceOf('subagents') }).ok;
 
   const clientReports = { last: null };
   let bots = deps.bots ?? null;
@@ -1127,10 +1125,23 @@ export function createPlugin(config = {}, deps = {}) {
             // before the host creates it. So a child with a binding renders the
             // persona card; a child without one stays empty, as before.
             if (isChildAgent(context?.agent)) {
-              // Only an explicit binding speaks for a child; the rule engine does not.
+              // A child gets a persona only from an explicit binding. If there is none
+              // yet, the delegation tool may have left an intent: the oldest one for
+              // this parent is this child's, because delegations start in call order.
+              // The rule engine stays out of it — it would hand the child the default
+              // assistant, which is how a review subagent once called itself the parent.
               if (!hasExplicitBinding(sessionId, context?.agent)) {
-                sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child-unbound' };
-                return '';
+                const parentSession = parentIdOf(context?.agent);
+                const intent = parentSession === null ? null : store.takeIntent(parentSession);
+                if (intent === null || (intent.assistant === null && intent.user === null)) {
+                  sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child-unbound' };
+                  return '';
+                }
+                store.setSession(sessionId, {
+                  ...(intent.assistant === null ? {} : { assistant: intent.assistant }),
+                  ...(intent.user === null ? {} : { user: intent.user }),
+                  source: 'subagent'
+                });
               }
               const childRendered = promptFor(sessionId, context?.agent, { child: true });
               sectionStats.lastCall = {
