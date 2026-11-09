@@ -36,6 +36,7 @@ import {
   createDelegationExecutor,
   delegationToolDefinitions
 } from './lib/delegation.mjs'
+import { wrapPersonaSwitch } from './lib/prompt.mjs'
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
 import { assistantsPrompt } from './lib/assistantsPrompt.mjs';
 import { LocalEmbedder } from './lib/embedder.mjs';
@@ -320,7 +321,7 @@ export function createPlugin(config = {}, deps = {}) {
     // The root decides the shared system prompt; a session that is nobody's child is
     // its own root.
     rootOf: (sessionId) => store.state.sessions[sessionId]?.root ?? sessionId,
-    personaFor: ({ assistantId, userId }) => assistantsPrompt({
+    personaFor: ({ assistantId, userId }) => wrapPersonaSwitch(assistantsPrompt({
       store,
       memoryStore,
       assistantId,
@@ -329,7 +330,7 @@ export function createPlugin(config = {}, deps = {}) {
       language: settings.promptLanguage,
       memoryBanks: settings.memoryBanks,
       child: true
-    }).text,
+    }).text, settings.promptLanguage),
     tools: () => liveServiceOf('tools'),
     log
   });

@@ -1,0 +1,32 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import { demoteHeadings, wrapPersonaSwitch } from '../lib/prompt.mjs'
+
+test('the persona switch demotes headings and closes before the task', () => {
+  const persona = '# кто ты\n\nТекст персоны.\n\n## Правила\n\n- пункт\n\n```\n# это код\n```\n'
+  const wrapped = wrapPersonaSwitch(persona, 'ru')
+  assert.match(wrapped, /^# Важно\n\nДалее действуй, как ассистент из следующего определения\./)
+  assert.match(wrapped, /\n## кто ты\n/, 'level-1 heading becomes level 2')
+  assert.match(wrapped, /\n### Правила\n/, 'level-2 heading becomes level 3')
+  assert.match(wrapped, /```\n# это код\n```/, 'fenced code is untouched')
+  assert.match(wrapped, /\n# Далее$/, 'the block closes and hands back to the task')
+  assert.equal(demoteHeadings('###### six'), '###### six', 'level 6 cannot go deeper')
+  assert.equal(wrapPersonaSwitch('', 'ru'), '')
+  assert.equal(wrapPersonaSwitch('   ', 'ru'), '')
+})
+
+test('the switch speaks the session language', () => {
+  assert.match(wrapPersonaSwitch('# кто ты', 'en'), /^# Important\n\nFrom here on, act as the assistant/)
+  assert.match(wrapPersonaSwitch('# кто ты', 'zh'), /^# 重要/)
+})
+
+test('headings inside fences stay untouched even with several fences', () => {
+  const text = '# один\n```\n# два\n```\n# три\n~~~\n# четыре\n~~~\n# пять\n'
+  const demoted = demoteHeadings(text)
+  assert.match(demoted, /^## один$/m)
+  assert.match(demoted, /^# два$/m)
+  assert.match(demoted, /^## три$/m)
+  assert.match(demoted, /^# четыре$/m)
+  assert.match(demoted, /^## пять$/m)
+})

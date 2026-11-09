@@ -133,8 +133,8 @@ test('the child persona rides in the task text, and only when it differs from th
 
   const stock = calls.find((call) => call.step === 'stock')
   // The system prompt of every descendant is the root's, so the persona is stated in
-  // the task instead: it lands after the shared cache prefix.
-  assert.match(stock.args.prompt, /^Ты a-dushman\n\n---\n\nпроверь код$/)
+  // the task instead: it lands after the shared cache prefix, wrapped as a switch.
+  assert.match(stock.args.prompt, /^Ты a-dushman\n\nпроверь код$/)
   assert.equal(calls.some((call) => call.step === 'persona'), true)
   // The intent carries the lineage the binding will be written from.
   assert.equal(intents[0].root, 'session-root')
