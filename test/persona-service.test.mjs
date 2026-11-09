@@ -108,7 +108,7 @@ function mounted() {
 const parent = { id: 'session-parent', session: { id: 'session-parent' } };
 const childOf = (id) => ({ id, session: { id, parentSession: 'session-parent', delegationDepth: 1 }, ctx: {} });
 
-test('fork with assistant: chosen persona + parent user, plugin section empty for the child', async () => {
+test('fork with assistant: chosen persona + parent user, and the bound child renders it', async () => {
   const { store, section, persona } = mounted();
   assert.ok(persona, 'subagentPersona is provided');
   const child = childOf('session-child');
@@ -121,7 +121,13 @@ test('fork with assistant: chosen persona + parent user, plugin section empty fo
     assistant: 'a-ada', user: 'u-unera', source: 'subagent'
   });
 
-  assert.equal(section.text({ agent: child }), '', 'no second persona for the forked child');
+  // The binding written by resolve() is what the child's own section reads: the
+  // child renders the persona card, and nothing that would let it recruit others.
+  const childText = section.text({ agent: child });
+  assert.match(childText, /Ты Ада\./, 'the bound child renders the chosen assistant');
+  assert.match(childText, /Имя: UNera\./, 'and the user of the parent session');
+  assert.doesNotMatch(childText, /# Список ассистентов и пользователей/, 'no directory for a child');
+  assert.doesNotMatch(childText, /dsha_subagent/, 'no launch rules for a child');
   assert.match(section.text({ agent: parent }), /Ты Кеша\./, 'the parent keeps its rules persona');
 });
 
@@ -130,7 +136,7 @@ test('fork with unknown assistant: empty prompt', async () => {
   assert.equal(await persona.resolve('a-none', { parent, child: {} }), '');
 });
 
-test('any child gets no plugin section (fork without assistant, spawn, nested)', () => {
+test('a child without a binding gets no plugin section (spawn, nested, plain fork)', () => {
   const { section } = mounted();
   // The live host shape: header fields live under session.header.
   assert.equal(section.text({ agent: { id: 'c-h', session: { id: 'c-h', header: { parentSession: 'session-parent', delegationDepth: 1 } } } }), '');

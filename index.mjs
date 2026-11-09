@@ -76,6 +76,9 @@ export function normalizeConfig(raw = {}, env = process.env) {
   return {
     home,
     promptLimit: asPositiveInt(value.promptLimit, DEFAULT_LIMIT),
+    // Delegated children get the persona card plus pair memory, never the directory
+    // or the launch rules, so their budget is separate and tighter.
+    childPromptLimit: asPositiveInt(value.childPromptLimit, Math.min(DEFAULT_LIMIT, 4000)),
     summaryDebounceMs: asPositiveInt(value.summaryDebounceMs, 8000),
     // The wording of the name lines in the prompt: ru, en or zh.
     promptLanguage: typeof value.promptLanguage === 'string' && value.promptLanguage !== '' ? value.promptLanguage : 'ru',
@@ -515,16 +518,34 @@ export function createPlugin(config = {}, deps = {}) {
     return { keys, boundKey, resolved, source };
   }
 
-  function promptFor(sessionId, agent = null) {
+  /**
+   * Whether a session carries an EXPLICIT pair binding (picker choice, rule write,
+   * or the binding our delegation tools write before a child starts).
+   *
+   * Rules must never speak for a delegated child: they would hand it the default
+   * assistant, which is how a review subagent once introduced itself as the parent.
+   */
+  function hasExplicitBinding(sessionId, agent = null) {
+    for (const key of sessionKeysOf(sessionId, agent)) {
+      const entry = store.state.sessions[key];
+      if (entry === undefined || entry === null) continue;
+      if (entry.assistant !== undefined || entry.user !== undefined) return true;
+    }
+    return false;
+  }
+
+  function promptFor(sessionId, agent = null, options = {}) {
+    const child = options.child === true;
     const { keys, boundKey, resolved, source } = pairFor(sessionId, agent);
     const rendered = assistantsPrompt({
       store,
       memoryStore,
       assistantId: resolved.assistant?.id ?? null,
       userId: resolved.user?.id ?? null,
-      limit: settings.promptLimit,
+      limit: child ? settings.childPromptLimit : settings.promptLimit,
       language: settings.promptLanguage,
-      memoryBanks: settings.memoryBanks
+      memoryBanks: settings.memoryBanks,
+      child
     });
 
     lastRender.current = {
@@ -1101,11 +1122,23 @@ export function createPlugin(config = {}, deps = {}) {
               source: null
             };
             if (sessionId === null) return '';
-            // Subagents never get this section: a fork with `assistant` gets its
-            // persona from subagentPersona, any other child runs without one.
+            // A delegated child carries its own binding: `dsha_subagent` /
+            // `dsha_subagent_fork` write (assistant, user) for the child session id
+            // before the host creates it. So a child with a binding renders the
+            // persona card; a child without one stays empty, as before.
             if (isChildAgent(context?.agent)) {
-              sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child' };
-              return '';
+              // Only an explicit binding speaks for a child; the rule engine does not.
+              if (!hasExplicitBinding(sessionId, context?.agent)) {
+                sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child-unbound' };
+                return '';
+              }
+              const childRendered = promptFor(sessionId, context?.agent, { child: true });
+              sectionStats.lastCall = {
+                ...sectionStats.lastCall,
+                source: childRendered.assistant === null && childRendered.user === null ? 'child-unbound' : 'child',
+                chars: childRendered.text.length
+              };
+              return childRendered.text;
             }
             const rendered = promptFor(sessionId, context?.agent);
             sectionStats.lastCall = { ...sectionStats.lastCall, ...(lastRender.current ?? {}), chars: rendered.text.length };
