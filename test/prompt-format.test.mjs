@@ -55,3 +55,18 @@ test('the switch names who started the task', () => {
   assert.doesNotMatch(wrapPersonaSwitch('# кто ты', 'ru', { name: 'Сергей Дебагов' }), /Тебя запустил/)
   assert.match(wrapPersonaSwitch('# кто ты', 'en', { name: 'X', launcher: { name: 'Y', id: 'z' } }), /You were started by Y \(z\)\./)
 })
+
+test('the block names the interlocutor, so the launcher is not mistaken for the person', () => {
+  const block = wrapPersonaSwitch('# кто ты', 'ru', {
+    name: 'Душман Переделычев',
+    launcher: { name: 'Кеша', id: 'a-d85lp1' },
+    person: { name: 'UNera', id: 'u-pg6buw' }
+  })
+  assert.match(block, /Твой собеседник — UNera \(u-pg6buw\)\. Это не тот, кто тебя запустил\./)
+  assert.match(block, /Тебя запустил Кеша \(a-d85lp1\)\./)
+  // With no person (an unresolved user) the line is absent rather than wrong.
+  assert.doesNotMatch(wrapPersonaSwitch('# кто ты', 'ru', { name: 'X', launcher: { name: 'Y', id: 'z' } }), /Твой собеседник/)
+  // Same name as the launcher: no "it is not the one who started you" note.
+  const same = wrapPersonaSwitch('# кто ты', 'ru', { name: 'X', launcher: { name: 'UNera', id: 'u' }, person: { name: 'UNera', id: 'u' } })
+  assert.doesNotMatch(same, /не тот, кто тебя запустил/)
+})
