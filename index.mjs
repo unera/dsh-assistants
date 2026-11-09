@@ -32,6 +32,11 @@ import { createSummaryQueue } from './lib/summaryQueue.mjs';
 import { createFullPromptPreview } from './lib/fullPrompt.mjs';
 import { DEFAULT_LIMIT } from './lib/prompt.mjs';
 import * as memory from './lib/memory.mjs';
+import {
+  createDelegationExecutor,
+  delegationToolDefinitions,
+  probeDelegation
+} from './lib/delegation.mjs'
 import { createSubagentPersonaResolver, SUBAGENT_PERSONA_SERVICE } from './lib/personaService.mjs';
 import { assistantsPrompt } from './lib/assistantsPrompt.mjs';
 import { LocalEmbedder } from './lib/embedder.mjs';
@@ -292,6 +297,21 @@ export function createPlugin(config = {}, deps = {}) {
       return rendered.assistant === null ? '' : rendered.text;
     }
   });
+  // Delegation bridge: our own subagent tools that know which assistant the child
+  // plays. The child id is reserved by us, so the (assistant, user) binding is in
+  // the store before the host creates the session — the first prompt already
+  // resolves the persona. `subagents` appears later than this plugin, so it is
+  // looked up lazily and the contract is re-probed on every call.
+  const delegation = createDelegationExecutor({
+    pairFor: (sessionId) => pairFor(sessionId),
+    stateOf: () => store.state,
+    bindSession: (sessionId, binding) => store.setSession(sessionId, binding),
+    unbindSession: (sessionId) => store.setSession(sessionId, null),
+    subagents: () => liveServiceOf('subagents'),
+    log
+  });
+  const delegationReady = () => probeDelegation({ subagents: liveServiceOf('subagents') }).ok;
+
   const clientReports = { last: null };
   let bots = deps.bots ?? null;
   // The live host context, filled in by `mount`. Everything that resolves a host
@@ -1185,7 +1205,15 @@ export function createPlugin(config = {}, deps = {}) {
              // Each tool registers on its own: one rejected definition must not
              // take the other tool down with it.
              const unregister = [];
-             for (const definition of memoryToolDefinitions()) {
+             const definitions = [
+               ...memoryToolDefinitions(),
+               // Registered even when the host contract is not satisfied yet: the
+               // providers appear after this plugin, and the executor re-probes on
+               // every call, so the tools answer with a clear error instead of
+               // disappearing from the model's list.
+               ...delegationToolDefinitions({ execute: delegation })
+             ];
+             for (const definition of definitions) {
                try {
                  unregister.push(toolsService.register(definition));
                } catch (error) {

@@ -349,8 +349,8 @@ test('routes and the tool are registered when the services appear later', () => 
   ], 'exact routes under /api, no open prefix');
 
   assert.equal(fire('tools'), true);
-  assert.equal(tools.length, 6);
-  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
+  assert.equal(tools.length, 8);
+  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move', 'dsha_subagent_fork', 'dsha_subagent']);
   disposeAll();
 });
 
@@ -359,7 +359,7 @@ test('model tools are available before a deferred tools effect runs', () => {
   handlers.get('agent/created')({ agent: agentOf('session-new') });
 
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move', 'dsha_subagent_fork', 'dsha_subagent']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);
@@ -376,7 +376,7 @@ test('a host lifecycle exposes model tools declared by the plugin before first t
   assert.deepEqual(module.inject, ['systemPrompt', 'tools']);
   assert.equal(pendingInjections().includes('tools'), true);
   assert.equal(fire('tools'), true);
-  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move', 'dsha_subagent_fork', 'dsha_subagent']);
 
   disposeAll();
   assert.equal(tools.every((tool) => tool.unregistered === true), true);

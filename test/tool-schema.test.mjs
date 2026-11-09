@@ -60,7 +60,8 @@ async function hostTools() {
 test('tool schemas use single type strings (DSH rejects type arrays)', () => {
   const { definitions, dispose } = registeredDefinitions();
   assert.deepEqual(definitions.map((d) => d.name), [
-    'dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move'
+    'dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move',
+    'dsha_subagent_fork', 'dsha_subagent'
   ]);
   for (const definition of definitions) {
     assert.deepEqual(typeArrays(definition.parameters), [], `${definition.name} parameters`);
@@ -93,7 +94,7 @@ test('the installed DSH host accepts every tool definition', async (t) => {
 test('this plugin registers exactly the dsha_* tools and none of mneme\'s memory_* names', () => {
   const { definitions, dispose } = registeredDefinitions();
   const names = definitions.map((definition) => definition.name);
-  assert.deepEqual(names, ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move']);
+  assert.deepEqual(names, ['dsha_save', 'dsha_search', 'dsha_update', 'dsha_forget', 'dsha_list', 'dsha_move', 'dsha_subagent_fork', 'dsha_subagent']);
   // The dsha_ prefix is what avoids colliding with dsh-mneme's memory_* tools,
   // which are also loaded on this host. No memory_* or legacy name may remain.
   for (const name of names) assert.equal(name.startsWith('dsha_'), true, name);
