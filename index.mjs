@@ -1180,16 +1180,18 @@ export function createPlugin(config = {}, deps = {}) {
               // cached conversation. The child's own persona travels in the task text
               // (written by the delegation tool), not here.
               const binding = store.state.sessions[sessionId] ?? {};
-              // A child that inherited nothing renders its OWN persona in its system
-              // prompt: there is no shared prefix to keep, so a block in the task would
-              // only cost tokens. A context-carrying child renders the ROOT's text.
-              const ownPair = binding.needContext !== true;
-              // `root` is written by the delegation tools; a binding from an older build
-              // has none, so its parent stands in.
-              const rootSession = ownPair
-                ? sessionId
-                : (typeof binding.root === 'string' && binding.root !== '' ? binding.root : parentIdOf(context?.agent));
-              const childRendered = rootSession === null ? null : promptFor(rootSession, ownPair ? context?.agent : null, ownPair ? { child: true } : {});
+              // ONE source of truth: the binding's `root`.
+              //   root present  → the child inherits a conversation; render exactly the
+              //                   root's prompt so the whole tree shares one cache prefix;
+              //   root absent   → nothing is inherited; the child renders its OWN persona,
+              //                   and the task carries no block (written by the tool).
+              // A binding from an older build has no root, so its parent stands in.
+              const storedRoot = typeof binding.root === 'string' && binding.root !== '' ? binding.root : null;
+              const rootSession = storedRoot ?? (binding.needContext === true ? parentIdOf(context?.agent) : null);
+              const ownPair = rootSession === null;
+              const childRendered = ownPair
+                ? promptFor(sessionId, context?.agent, { child: true })
+                : promptFor(rootSession, null);
               sectionStats.lastCall = {
                 ...sectionStats.lastCall,
                 source: childRendered === null ? 'child-unbound' : 'child-root',

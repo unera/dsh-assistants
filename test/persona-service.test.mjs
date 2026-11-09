@@ -145,8 +145,12 @@ test('a context-free child renders its own persona and records no root', () => {
   assert.match(text, /Ты Ада\./, 'the child persona, not the root one');
   const binding = store.state.sessions['session-spawn-child'];
   // Absent rather than null: `setSession` drops an empty root, and absence is exactly
-  // "nothing is inherited".
+  // "nothing is inherited" — which is what makes the child render its own persona.
   assert.equal(binding.root, undefined, 'no root is inherited');
+  // AND the decision is derived from that one field: a binding that later gains a root
+  // switches the child to the root prompt with no other flag involved.
+  store.setSession('session-spawn-child', { root: 'session-parent' });
+  assert.equal(section.text({ agent: child }), section.text({ agent: parent }), 'a root flips it to the root prompt');
   assert.equal(binding.needContext, undefined);
 });
 
