@@ -248,3 +248,20 @@ test('rootOf finds the binding when the id already carries the session- prefix',
   assert.equal(plugin.rootOf('session-abc-123'), 'session-root-1', 'the prefixed spelling used to miss')
   assert.equal(plugin.rootOf('unknown-id'), 'unknown-id', 'an unknown session is its own root')
 })
+
+test('an intent that names a deleted assistant is reported, not silently dropped', () => {
+  const { home, store, log } = storeWith(stateWith())
+  const plugin = createPlugin({ home }, { store, log })
+  const sections = []
+  plugin.mount({
+    get: (name) => (name === 'systemPrompt' ? { section: (definition) => { sections.push(definition); return () => {}; } } : null),
+    provide: () => () => {},
+    on: () => {}
+  })
+  store.pushIntent({ parentSession: 'session-parent', needContext: false, kind: 'spawn', assistant: 'a-gone', user: 'u-unera', createdAt: Date.now() })
+  const child = { id: 'session-ghost', session: { id: 'session-ghost', parentSession: 'session-parent', delegationDepth: 1 } }
+  const text = sections[0].text({ agent: child })
+  assert.match(text, /Ты /)
+  assert.equal(store.state.sessions['session-ghost']?.assistant, undefined, 'the ghost id is not stored')
+  assert.match(log.text(), /a-gone[^]*no longer exists/, 'the ghost is reported')
+})

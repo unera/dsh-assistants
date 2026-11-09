@@ -1215,12 +1215,20 @@ export function createPlugin(config = {}, deps = {}) {
                   };
                   return inherited?.text ?? '';
                 }
+                // A ghost: the intent names an assistant that has been deleted since it was
+                // queued. Writing that id ends in `normalizeState` dropping the pair and the
+                // entry disappearing, so the child would silently inherit — which in the log
+                // looks like a decision. Say it out loud and inherit on purpose.
+                const ghost = intent.assistant !== null && findById(store.state.assistants, intent.assistant) === null
+                if (ghost) {
+                  log?.warn?.(`[dsh-assistants] intent for session ${sessionId} names assistant "${intent.assistant}", which no longer exists; the child inherits the parent persona`)
+                }
                 // A clean child records NO lineage at all: it inherited nothing, so
                 // `parent` and `root` would only invite a lookup upwards. The pair and
                 // the kind are enough to render its own persona.
                 const inherits = intent.needContext === true
                 store.setSession(sessionId, {
-                  ...(intent.assistant === null ? {} : { assistant: intent.assistant }),
+                  ...(intent.assistant === null || ghost ? {} : { assistant: intent.assistant }),
                   ...(intent.user === null ? {} : { user: intent.user }),
                   ...(inherits ? {
                     parent: parentSession,
