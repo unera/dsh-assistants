@@ -494,6 +494,11 @@ export function createPlugin(config = {}, deps = {}) {
     } else {
       for (const key of keys.length === 0 ? [''] : keys) {
         const candidate = resolver.forSession(key);
+        // `transport=unknown` is not a transport, it means "this session is not in
+        // the identity store" — every plain web session. Accepting that answer stops
+        // the search at the assistant rule for `unknown` and leaves the user null, so
+        // such a candidate is skipped and the web fallback below answers both axes.
+        if (candidate.transport === 'unknown') continue;
         if (candidate.assistant !== null || candidate.user !== null) {
           resolved = candidate;
           source = 'rules';
@@ -505,14 +510,9 @@ export function createPlugin(config = {}, deps = {}) {
       const pair = rulesPair();
       resolved = { assistant: pair.assistant, user: pair.user, transport: 'web' };
       source = pair.assistant === null && pair.user === null ? 'none' : 'rules';
-      if (keys.length > 0 && source === 'rules') {
-        // Remember the pair under the real session key, so the next turn agrees.
-        store.setSession(keys[0], {
-          ...(pair.assistant === null ? {} : { assistant: pair.assistant.id }),
-          ...(pair.user === null ? {} : { user: pair.user.id }),
-          source: 'rules'
-        });
-      }
+      // Deliberately NOT persisted: a rule-resolved pair is re-derived on every
+      // assembly, so editing a rule takes effect on the next turn. Persisting it here
+      // froze the first answer into a session binding and made rule edits invisible.
     }
 
     return { keys, boundKey, resolved, source };

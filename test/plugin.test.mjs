@@ -213,6 +213,27 @@ test('a store change is visible on the next assembly without a restart', () => {
   dispose();
 });
 
+test('a parentless session takes BOTH axes from the admin rules', () => {
+  const { sections, store, dispose } = harness();
+  // A plain web session is not in the identity store, so the resolver reports
+  // `transport=unknown`. That answer used to be accepted (assistant rule for
+  // `unknown` matches, user rule does not) and the user was silently lost; the
+  // web rules must answer both axes instead.
+  store.save({ rules: { assistants: [{ transport: 'web', assign: 'a-ada' }], users: [{ transport: 'web', assign: 'u-marish' }] } });
+  const text = sections[0].text({ agent: agentOf('session-no-parent') });
+  assert.match(text, /Ты Ада\./, 'assistant from the web rule');
+  assert.match(text, /Имя: Мариш\./, 'user from the web rule');
+  dispose();
+});
+
+test('a rule-resolved pair is not frozen into a session binding', () => {
+  const { sections, store, dispose } = harness();
+  const text = () => sections[0].text({ agent: agentOf('session-no-freeze') });
+  assert.match(text(), /Ты Кеша\./);
+  assert.equal(store.state.sessions['session-no-freeze'], undefined);
+  dispose();
+});
+
 test('choosing a user for a session changes the pair the memory is read from', () => {
   const { sections, plugin, store, dispose } = harness();
   plugin.memoryStore.save({ bucket: 'au', assistantId: 'a-kesha', userId: 'u-unera', text: 'знание про UNera' });
