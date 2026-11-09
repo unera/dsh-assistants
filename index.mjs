@@ -337,7 +337,7 @@ export function createPlugin(config = {}, deps = {}) {
     // `rootSession` lets the block notice that the prompt the child inherited has no person
     // card (the root's user did not resolve). Then the person is repeated here — a child
     // that knows neither name is worse than a slightly longer block.
-    personaFor: ({ assistantId, userId, rootSession }) => wrapPersonaSwitch(assistantsPrompt({
+    personaFor: ({ assistantId, userId, rootSession, launcher }) => wrapPersonaSwitch(assistantsPrompt({
       store,
       memoryStore,
       assistantId,
@@ -352,7 +352,10 @@ export function createPlugin(config = {}, deps = {}) {
       sections: forkDeltaSections({
         rootHasUser: rootSession !== null && rootSession !== undefined && (pairFor(rootSession)?.resolved?.user ?? null) !== null
       })
-    }).text, settings.promptLanguage, { name: findById(store.state.assistants, assistantId)?.name ?? '' }),
+    }).text, settings.promptLanguage, {
+      name: findById(store.state.assistants, assistantId)?.name ?? '',
+      launcher
+    }),
     noHistoryNote: forkWithoutHistoryNote(settings.promptLanguage),
     tools: () => liveServiceOf('tools'),
     log

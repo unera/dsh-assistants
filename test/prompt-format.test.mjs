@@ -43,3 +43,15 @@ test('the card footer does not turn into a second closing heading', () => {
   assert.equal((wrapped.match(/# Далее/g) ?? []).length, 1, 'exactly one closing heading')
   assert.match(wrapped, /\n# Далее$/)
 })
+
+test('the switch names who started the task', () => {
+  const block = wrapPersonaSwitch('# кто ты', 'ru', {
+    name: 'Сергей Дебагов',
+    launcher: { name: 'Душман Переделычев', id: 'a-obu7ph' }
+  })
+  assert.match(block, /Ты — Сергей Дебагов\. Имя в системном промпте не твоё\./)
+  assert.match(block, /Тебя запустил Душман Переделычев \(a-obu7ph\)\./)
+  // Without a launcher the line is absent rather than empty.
+  assert.doesNotMatch(wrapPersonaSwitch('# кто ты', 'ru', { name: 'Сергей Дебагов' }), /Тебя запустил/)
+  assert.match(wrapPersonaSwitch('# кто ты', 'en', { name: 'X', launcher: { name: 'Y', id: 'z' } }), /You were started by Y \(z\)\./)
+})
