@@ -156,14 +156,20 @@ test('a context-free child renders its own persona and records no root', () => {
   assert.equal(binding.needContext, undefined);
 });
 
-test('a child without a binding gets no plugin section (spawn, nested, plain fork)', () => {
+test('a child started by a stock tool inherits its parent persona instead of nothing', () => {
   const { section } = mounted();
+  const parentText = section.text({ agent: parent });
+  // The stock delegation tools cannot name the child, so it renders the prompt of the
+  // session that started it. An empty persona is what invites an invented name.
   // The live host shape: header fields live under session.header.
-  assert.equal(section.text({ agent: { id: 'c-h', session: { id: 'c-h', header: { parentSession: 'session-parent', delegationDepth: 1 } } } }), '');
-  assert.equal(section.text({ agent: { id: 'top', session: { id: 'top', header: { origin: 'web' } } } }) === '', false);
-  assert.equal(section.text({ agent: childOf('session-c3') }), '');
+  const viaHeader = section.text({ agent: { id: 'c-h', session: { id: 'c-h', header: { parentSession: 'session-parent', delegationDepth: 1 } } } });
+  assert.equal(viaHeader, parentText, 'inherits the parent prompt');
+  assert.equal(section.text({ agent: childOf('session-c3') }), parentText);
+  assert.equal(section.text({ agent: { id: 's-p', session: { id: 's-p', parentSession: 'session-parent' } } }), parentText);
+  // A top-level session is unaffected.
+  assert.notEqual(section.text({ agent: { id: 'top', session: { id: 'top', header: { origin: 'web' } } } }), '');
+  // A child with no parent to inherit from still renders nothing.
   assert.equal(section.text({ agent: { id: 's-deep', session: { id: 's-deep', delegationDepth: 2 } } }), '');
-  assert.equal(section.text({ agent: { id: 's-p', session: { id: 's-p', parentSession: 'session-parent' } } }), '');
 });
 
 test('a child with no binding takes the oldest intent of its parent and keeps it', async () => {
@@ -189,7 +195,9 @@ test('a child with no binding takes the oldest intent of its parent and keeps it
 test('an intent for another parent never binds this child', () => {
   const { store, section } = mounted();
   store.pushIntent({ parentSession: 'session-elsewhere', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
-  assert.equal(section.text({ agent: childOf('session-orphan-child') }), '');
+  // Not bound by that intent — the child falls back to inheriting its own parent.
+  assert.equal(section.text({ agent: childOf('session-orphan-child') }), section.text({ agent: parent }));
+  assert.equal(store.state.sessions['session-orphan-child'], undefined, 'no binding was written');
   // Untouched, because nothing took it.
   assert.equal(store.state.intents.length, 1);
 });

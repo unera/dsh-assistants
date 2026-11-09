@@ -1159,8 +1159,17 @@ export function createPlugin(config = {}, deps = {}) {
                 const parentSession = parentIdOf(context?.agent);
                 const intent = parentSession === null ? null : store.takeIntent(parentSession);
                 if (intent === null || (intent.assistant === null && intent.user === null)) {
-                  sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child-unbound' };
-                  return '';
+                  // A child started through the STOCK delegation tools carries no assistant:
+                  // those tools cannot say who the child is. Leaving it with no persona at
+                  // all is what invites a model to invent a name, so it inherits the prompt
+                  // of the session that started it instead.
+                  const inherited = parentSession === null ? null : promptFor(parentSession, null);
+                  sectionStats.lastCall = {
+                    ...sectionStats.lastCall,
+                    source: inherited === null ? 'child-unbound' : 'child-inherited',
+                    chars: inherited?.text.length ?? 0
+                  };
+                  return inherited?.text ?? '';
                 }
                 // A clean child records NO lineage at all: it inherited nothing, so
                 // `parent` and `root` would only invite a lookup upwards. The pair and
