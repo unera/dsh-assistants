@@ -29,7 +29,10 @@ const makeHost = ({ startFails = false, stockMissing = false } = {}) => {
     get: (name, scope) => (stockMissing ? null : (scope === undefined ? null : stock))
   }
   const executor = createDelegationExecutor({
-    pairFor: () => ({ resolved: { assistant: assistants[0], user: { id: 'u-1' } } }),
+    pairFor: (sessionId, agent) => {
+      calls.push({ step: 'pair', sessionId, agent: agent ?? null })
+      return { resolved: { assistant: assistants[0], user: { id: 'u-1' } } }
+    },
     stateOf: () => ({ assistants }),
     pushIntent: (entry) => { const stored = { ...entry, id: `i-${intents.length}` }; intents.push(stored); return stored },
     dropIntent: (id) => { const index = intents.findIndex((item) => item.id === id); if (index >= 0) intents.splice(index, 1) },
@@ -44,10 +47,12 @@ test('the intent is queued before the stock transport is called', async () => {
   const { executor, calls, intents, exec } = makeHost()
   const value = await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'review' }, exec)
   assert.deepEqual(value, { kind: 'activation', subagentId: 'child-1' })
-  assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0].args, { prompt: 'проверь', description: 'review' })
+  // The pair is resolved WITH the calling agent: transport lives on it.
+  assert.deepEqual(calls[0], { step: 'pair', sessionId: 'session-parent', agent: exec.agent })
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[1].args, { prompt: 'проверь', description: 'review' })
   // The stock tool is asked with the same agent, so the host still knows the parent.
-  assert.equal(calls[0].agent, exec.agent)
+  assert.equal(calls[1].agent, exec.agent)
   assert.equal(intents.length, 1)
   assert.deepEqual(
     { parentSession: intents[0].parentSession, assistant: intents[0].assistant, user: intents[0].user },
@@ -69,7 +74,7 @@ test('an omitted assistant inherits the parent persona through the queue', async
   assert.equal(intents.length, 1)
   assert.equal(intents[0].assistant, 'a-kesha')
   assert.equal(intents[0].parentSession, 'session-parent')
-  assert.equal(calls.length, 1)
+  assert.equal(calls.filter((call) => call.step === 'stock').length, 1)
 })
 
 test('unknown assistant is rejected before anything is queued or called', async () => {
@@ -79,7 +84,7 @@ test('unknown assistant is rejected before anything is queued or called', async 
     /unknown assistant "a-nobody".*a-dushman/s
   )
   assert.equal(intents.length, 0)
-  assert.equal(calls.length, 0)
+  assert.equal(calls.filter((call) => call.step === 'stock').length, 0)
 })
 
 test('a host without the stock tool refuses instead of delegating blind', async () => {

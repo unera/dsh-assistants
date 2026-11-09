@@ -305,7 +305,9 @@ export function createPlugin(config = {}, deps = {}) {
   // resolves the persona. `subagents` appears later than this plugin, so it is
   // looked up lazily and the contract is re-probed on every call.
   const delegation = createDelegationExecutor({
-    pairFor: (sessionId) => pairFor(sessionId),
+    // The agent is passed on purpose: transport lives on it, and without it a web
+    // session resolves as `unknown`, which is how a delegated child lost its user.
+    pairFor: (sessionId, agent) => pairFor(sessionId, agent),
     stateOf: () => store.state,
     pushIntent: (entry) => store.pushIntent(entry),
     dropIntent: (id) => store.dropIntent(id),
