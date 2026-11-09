@@ -172,3 +172,14 @@ test('dropping one intent leaves the rest of the queue alone', () => {
   store.dropIntent(dropped.id);
   assert.equal(store.takeIntent('p-1').id, kept.id);
 });
+
+test('taking an intent that is not there does not touch the store file', () => {
+  const home = tempHome();
+  const file = path.join(home, 'storages', 'dsh-assistants.json');
+  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
+  const before = fs.readFileSync(file, 'utf8');
+  const mtime = fs.statSync(file).mtimeMs;
+  assert.equal(store.takeIntent('p-nobody'), null);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'content unchanged');
+  assert.equal(fs.statSync(file).mtimeMs, mtime, 'no rewrite on a miss');
+});
