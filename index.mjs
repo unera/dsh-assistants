@@ -275,12 +275,18 @@ export function createPlugin(config = {}, deps = {}) {
       const sessionId = sessionIdOf(parent);
       return sessionId === null ? null : pairFor(sessionId, parent).resolved.user?.id ?? null;
     },
-    bindChild: ({ child, assistantId, userId }) => {
+    bindChild: ({ child, parent, assistantId, userId }) => {
       const childSessionId = sessionIdOf(child);
       if (childSessionId === null) return;
+      const parentSession = sessionIdOf(parent);
       store.setSession(childSessionId, {
         assistant: assistantId,
         ...(userId === null ? {} : { user: userId }),
+        ...(parentSession === null ? {} : {
+          parent: parentSession,
+          root: store.state.sessions[parentSession]?.root ?? parentSession,
+          kind: 'fork'
+        }),
         source: 'subagent'
       });
     },
@@ -311,6 +317,19 @@ export function createPlugin(config = {}, deps = {}) {
     stateOf: () => store.state,
     pushIntent: (entry) => store.pushIntent(entry),
     dropIntent: (id) => store.dropIntent(id),
+    // The root decides the shared system prompt; a session that is nobody's child is
+    // its own root.
+    rootOf: (sessionId) => store.state.sessions[sessionId]?.root ?? sessionId,
+    personaFor: ({ assistantId, userId }) => assistantsPrompt({
+      store,
+      memoryStore,
+      assistantId,
+      userId,
+      limit: settings.childPromptLimit,
+      language: settings.promptLanguage,
+      memoryBanks: settings.memoryBanks,
+      child: true
+    }).text,
     tools: () => liveServiceOf('tools'),
     log
   });
@@ -1142,16 +1161,29 @@ export function createPlugin(config = {}, deps = {}) {
                 store.setSession(sessionId, {
                   ...(intent.assistant === null ? {} : { assistant: intent.assistant }),
                   ...(intent.user === null ? {} : { user: intent.user }),
+                  parent: parentSession,
+                  root: intent.root ?? parentSession,
+                  kind: intent.kind ?? 'fork',
                   source: 'subagent'
                 });
               }
-              const childRendered = promptFor(sessionId, context?.agent, { child: true });
+              // A child must render EXACTLY what its root renders: the prompt prefix is
+              // the cache key, and one differing character there throws away the whole
+              // cached conversation. The child's own persona travels in the task text
+              // (written by the delegation tool), not here.
+              const binding = store.state.sessions[sessionId] ?? {};
+              // `root` is written by the delegation tools; a binding from an older build
+              // has none, so its parent stands in.
+              const rootSession = typeof binding.root === 'string' && binding.root !== ''
+                ? binding.root
+                : parentIdOf(context?.agent);
+              const childRendered = rootSession === null ? null : promptFor(rootSession, null);
               sectionStats.lastCall = {
                 ...sectionStats.lastCall,
-                source: childRendered.assistant === null && childRendered.user === null ? 'child-unbound' : 'child',
-                chars: childRendered.text.length
+                source: childRendered === null ? 'child-unbound' : 'child-root',
+                chars: childRendered?.text.length ?? 0
               };
-              return childRendered.text;
+              return childRendered?.text ?? '';
             }
             const rendered = promptFor(sessionId, context?.agent);
             sectionStats.lastCall = { ...sectionStats.lastCall, ...(lastRender.current ?? {}), chars: rendered.text.length };

@@ -33,6 +33,11 @@ const makeHost = ({ startFails = false, stockMissing = false } = {}) => {
       calls.push({ step: 'pair', sessionId, agent: agent ?? null })
       return { resolved: { assistant: assistants[0], user: { id: 'u-1' } } }
     },
+    rootOf: (sessionId) => sessionId === 'session-parent' ? 'session-root' : sessionId,
+    personaFor: ({ assistantId, userId }) => {
+      calls.push({ step: 'persona', assistantId, userId })
+      return `Ты ${assistantId}`
+    },
     stateOf: () => ({ assistants }),
     pushIntent: (entry) => { const stored = { ...entry, id: `i-${intents.length}` }; intents.push(stored); return stored },
     dropIntent: (id) => { const index = intents.findIndex((item) => item.id === id); if (index >= 0) intents.splice(index, 1) },
@@ -47,12 +52,15 @@ test('the intent is queued before the stock transport is called', async () => {
   const { executor, calls, intents, exec } = makeHost()
   const value = await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'review' }, exec)
   assert.deepEqual(value, { kind: 'activation', subagentId: 'child-1' })
-  // The pair is resolved WITH the calling agent: transport lives on it.
+  // The pair is resolved WITH the calling agent: transport lives on it. The second
+  // lookup resolves the ROOT's assistant to decide whether a persona block is needed.
   assert.deepEqual(calls[0], { step: 'pair', sessionId: 'session-parent', agent: exec.agent })
-  assert.equal(calls.length, 2)
-  assert.deepEqual(calls[1].args, { prompt: 'проверь', description: 'review' })
+  assert.deepEqual(calls[1], { step: 'pair', sessionId: 'session-root', agent: exec.agent })
+  const stock = calls.find((call) => call.step === 'stock')
+  assert.match(stock.args.prompt, /проверь$/)
+  assert.equal(stock.args.description, 'review')
   // The stock tool is asked with the same agent, so the host still knows the parent.
-  assert.equal(calls[1].agent, exec.agent)
+  assert.equal(calls.find((call) => call.step === 'stock').agent, exec.agent)
   assert.equal(intents.length, 1)
   assert.deepEqual(
     { parentSession: intents[0].parentSession, assistant: intents[0].assistant, user: intents[0].user },
@@ -117,4 +125,27 @@ test('the transport probe reports a missing stock tool', () => {
   assert.match(missing.violations[0], /stock tool "subagent_fork"/)
   const present = probeStockTransport({ tools: { get: (name, scope) => (scope === undefined ? null : { execute: () => {} }) }, agent: {}, kind: 'fork' })
   assert.equal(present.ok, true)
+})
+
+test('the child persona rides in the task text, and only when it differs from the root', async () => {
+  const { executor, calls, intents, exec } = makeHost()
+  await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь код', description: 'review' }, exec)
+
+  const stock = calls.find((call) => call.step === 'stock')
+  // The system prompt of every descendant is the root's, so the persona is stated in
+  // the task instead: it lands after the shared cache prefix.
+  assert.match(stock.args.prompt, /^Ты a-dushman\n\n---\n\nпроверь код$/)
+  assert.equal(calls.some((call) => call.step === 'persona'), true)
+  // The intent carries the lineage the binding will be written from.
+  assert.equal(intents[0].root, 'session-root')
+  assert.equal(intents[0].kind, 'fork')
+})
+
+test('inheriting the root persona adds no block: it is already in the system prompt', async () => {
+  const { executor, calls, exec, intents } = makeHost()
+  await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
+  const stock = calls.find((call) => call.step === 'stock')
+  assert.equal(stock.args.prompt, 'проверь код')
+  assert.equal(calls.some((call) => call.step === 'persona'), false)
+  assert.equal(intents[0].assistant, 'a-kesha')
 })

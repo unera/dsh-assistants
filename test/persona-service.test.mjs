@@ -79,7 +79,8 @@ test('resolver binds the child only after a persona was built', async () => {
   const child = { session: { id: 'session-child' } };
   assert.equal(await service.resolve('a-ada', { parent: {}, child }), 'ADA');
   assert.equal(await service.resolve('a-none', { parent: {}, child }), '');
-  assert.deepEqual(bound, [{ child, assistantId: 'a-ada', userId: 'u-unera' }]);
+  // The resolver hands the parent along: the binding records the lineage.
+  assert.deepEqual(bound, [{ child, parent: {}, assistantId: 'a-ada', userId: 'u-unera' }]);
 });
 
 test('resolver survives a throwing parent lookup', async () => {
@@ -118,16 +119,16 @@ test('fork with assistant: chosen persona + parent user, and the bound child ren
   assert.match(prompt, /Имя: UNera\./, 'user of the parent session');
   assert.doesNotMatch(prompt, /Ты Кеша\./);
   assert.deepEqual(store.state.sessions['session-child'], {
-    assistant: 'a-ada', user: 'u-unera', source: 'subagent'
+    assistant: 'a-ada', user: 'u-unera', parent: 'session-parent', root: 'session-parent', kind: 'fork', source: 'subagent'
   });
 
-  // The binding written by resolve() is what the child's own section reads: the
-  // child renders the persona card, and nothing that would let it recruit others.
+  // A child renders EXACTLY its root's text: that prefix is the prompt-cache key, and
+  // the child's own persona travels in the delegated task text instead.
   const childText = section.text({ agent: child });
-  assert.match(childText, /Ты Ада\./, 'the bound child renders the chosen assistant');
-  assert.match(childText, /Имя: UNera\./, 'and the user of the parent session');
-  assert.doesNotMatch(childText, /# Список ассистентов и пользователей/, 'no directory for a child');
-  assert.doesNotMatch(childText, /dsha_subagent/, 'no launch rules for a child');
+  const parentText = section.text({ agent: parent });
+  assert.equal(childText, parentText, 'the child prefix is byte-identical to its root');
+  assert.match(childText, /Ты Кеша\./, 'the root persona, not the child one');
+  assert.doesNotMatch(childText, /Ты Ада\./);
   assert.match(section.text({ agent: parent }), /Ты Кеша\./, 'the parent keeps its rules persona');
 });
 
@@ -155,17 +156,15 @@ test('a child with no binding takes the oldest intent of its parent and keeps it
   store.pushIntent({ parentSession: 'session-parent', assistant: 'a-kesha', user: 'u-marish', createdAt: Date.now() + 1 });
 
   const text = section.text({ agent: child });
-  assert.match(text, /Ты Ада\./, 'the oldest intent wins');
-  assert.match(text, /Имя: UNera\./);
-  assert.doesNotMatch(text, /# Список ассистентов и пользователей/, 'no directory for a child');
+  // The intent decides WHO the child is, but its system prompt stays the root's.
+  assert.equal(text, section.text({ agent: parent }), 'the child prefix is its root prefix');
+  assert.match(text, /Ты Кеша\./);
+  assert.equal(store.state.intents.length, 1, 'only the oldest intent is taken');
 
-  // The intent is consumed and the binding persists, so later turns stay Ада even
-  // after the queue is empty.
-  assert.equal(store.state.intents.length, 1);
+  // The binding records the lineage: who the child is, its parent and the tree root.
   assert.deepEqual(store.state.sessions['session-intent-child'], {
-    assistant: 'a-ada', user: 'u-unera', source: 'subagent'
+    assistant: 'a-ada', user: 'u-unera', parent: 'session-parent', root: 'session-parent', kind: 'fork', source: 'subagent'
   });
-  assert.match(section.text({ agent: child }), /Ты Ада\./);
 });
 
 test('an intent for another parent never binds this child', () => {
@@ -174,4 +173,19 @@ test('an intent for another parent never binds this child', () => {
   assert.equal(section.text({ agent: childOf('session-orphan-child') }), '');
   // Untouched, because nothing took it.
   assert.equal(store.state.intents.length, 1);
+});
+
+test('a grandchild renders the ROOT prefix, not its own parent persona', () => {
+  const { store, section } = mounted();
+  const rootText = section.text({ agent: parent });
+  const mid = { id: 'c-mid', session: { id: 'c-mid', parentSession: 'session-parent', delegationDepth: 1 } };
+  const grand = { id: 'c-grand', session: { id: 'c-grand', parentSession: 'c-mid', delegationDepth: 2 } };
+
+  store.pushIntent({ parentSession: 'session-parent', root: 'session-parent', kind: 'fork', assistant: 'a-ada', user: 'u-unera', createdAt: Date.now() });
+  assert.equal(section.text({ agent: mid }), rootText, 'the child prefix equals the root prefix');
+
+  store.pushIntent({ parentSession: 'c-mid', root: 'session-parent', kind: 'fork', assistant: 'a-kesha', user: 'u-unera', createdAt: Date.now() + 1 });
+  assert.equal(section.text({ agent: grand }), rootText, 'the GRANDCHILD still uses the root prefix');
+  assert.equal(store.state.sessions['c-grand'].root, 'session-parent');
+  assert.equal(store.state.sessions['c-grand'].parent, 'c-mid');
 });
