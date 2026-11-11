@@ -186,3 +186,33 @@ test('every editing tab of the page passes the save slot it renders', () => {
   assert.match(page, /h\(ModelsPanel, \{[^}]*saveSlot[^}]*\}/s, 'the models tab passes saveSlot');
   assert.match(page, /h\(PersonaScreen, \{[^}]*saveSlot/s, 'the persona screens pass it too');
 });
+
+test('the page asks "anything to save" and "what to send" from one draft', () => {
+  // The bug this pins: the dirty check and the payload were built from two separate
+  // object literals, so a collection missing from the first made its tab permanently
+  // un-saveable — the button stayed grey while the form was full.
+  const page = readFileSync(join(root(), 'src/client/page.js'), 'utf8');
+  // Two `const draft` literals live in this file (a rule form uses the name too), so
+  // pick the page's own — the one that lists the collections.
+  const drafts = [...page.matchAll(/const draft = \{([^}]*)\}/g)].map((match) => match[1]);
+  const draft = drafts.find((text) => text.includes('assistants'));
+  assert.ok(draft, 'the page builds one draft object');
+  for (const key of ['assistants', 'users', 'rules', 'memory', 'summaries', 'models']) {
+    assert.match(draft, new RegExp(`\\b${key}\\b`), `the draft carries ${key}`);
+  }
+  assert.match(page, /changedTabs\(data, draft\)/, 'the dirty check reads the draft');
+  assert.match(page, /fullPayload\(data, draft\)/, 'the save sends the same draft');
+});
+
+test('the save row sits on the page surface, not on a darker theme layer', () => {
+  // layer-1 painted a black band under a grey form; the row belongs to the page.
+  const css = readFileSync(join(root(), 'src/client/styles.js'), 'utf8');
+  // The page has two `.da-footer` rules (one inside a media query), so pick the one
+  // that actually paints the row.
+  const rules = [...css.matchAll(/\.da-footer \{[^}]*\}/g)].map((match) => match[0]);
+  const rule = rules.find((text) => text.includes('border-top'));
+  assert.ok(rule, 'the footer rule exists');
+  assert.match(rule, /background: transparent/);
+  assert.doesNotMatch(rule, /dsw-alias-bg-layer-1/);
+  assert.match(rule, /position: static/, 'a transparent sticky row would cover content');
+});

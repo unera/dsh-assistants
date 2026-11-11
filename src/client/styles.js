@@ -163,7 +163,11 @@ export const CSS = `
 .da-bank-row__body { font-size: 0.9em; margin-top: 2px; }
 /* The footer owns a row of its own: sticky at the bottom with an opaque backdrop,
    so the hint under the link field is never covered by the button. */
-.da-footer { align-items: center; background: var(--dsw-alias-bg-layer-1, inherit); border-top: 1px solid rgba(127,127,127,.2); display: flex; flex: 0 0 auto; justify-content: flex-end; margin-top: 4px; padding: 8px 0 2px; position: sticky; bottom: 0; z-index: 2; }
+/* The save row is part of the page, not a raised layer: the theme's layer-1 token
+   painted it darker than everything around it, which read as a black band under a grey
+   form. Transparent shows the same surface as the cards, and a static position keeps
+   the row from covering content it no longer has an opaque background to hide. */
+.da-footer { align-items: center; background: transparent; border-top: 1px solid rgba(127,127,127,.2); display: flex; flex: 0 0 auto; justify-content: flex-end; margin-top: 4px; padding: 8px 0 2px; position: static; z-index: 2; }
 /* The form's own footer: the button keeps its natural width and sits in the corner. */
 .da-status--ok { color: #3fa45b; }
 .da-status--warn { color: #c8963e; }

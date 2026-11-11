@@ -1095,7 +1095,7 @@ export function AssistantsPage(props) {
   const saveEverything = async () => {
     setStatus({ kind: 'busy', text: translate('common.saving') });
     try {
-      const answer = await save(fullPayload(data, { assistants, users, rules, memory, summaries, models }));
+      const answer = await save(fullPayload(data, draft));
       const problems = Array.isArray(answer?.problems) ? answer.problems : [];
       if (problems.length === 0) {
         setStatus({ kind: 'ok', text: translate('common.saved') });
@@ -1221,7 +1221,11 @@ export function AssistantsPage(props) {
     return h('div', { className: 'da-page da-page--error' }, `${translate('common.error')}: ${error}`);
   }
 
-  const changed = changedTabs(data, { assistants, users, rules, memory, summaries });
+  // ONE draft object for both questions: "is there anything to save" and "what would a
+  // save send". They used to be built separately, so a collection missing from the first
+  // made its tab permanently un-saveable — a filled-in models tab with a dead button.
+  const draft = { assistants, users, rules, memory, summaries, models };
+  const changed = changedTabs(data, draft);
   const dirty = changed.length > 0;
   const saveSlot = h(
     'div',
