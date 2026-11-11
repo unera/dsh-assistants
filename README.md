@@ -228,15 +228,17 @@ parent's (or when there is no inherited history to state it).
 
 ### Models
 
-The admin page has a **Models** tab. It chooses where a delegated child's model comes
-from: `inherit` (leave the caller's route alone), `card` (use the assistant's own
-`model` field), or one of the two named slots applied to every assistant. Each slot is a
-provider + model + reasoning effort, picked from the host's own catalogue
-(`GET /api/assistants/models`), never a hardcoded id. A route the panel assigns wins over
-`provider`/`model` in the tool call; an unadvertised route is logged and still used.
+The admin page has a **Models** tab — the single place where a model is assigned to an
+assistant. The policy says where the assignment comes from: **default** (the host
+decides), **from the card** (the assistant's own `model` field), or one of the two named
+slots applied to every assistant. Each slot is a provider + model + reasoning effort,
+picked from the host's own catalogue (`GET /api/assistants/models`), never a hardcoded
+id; a provider that advertises no models is not offered, unless a route already points
+at it. A route the panel assigns wins over `provider`/`model` in the tool call; an
+unadvertised route is logged and still used.
 
-This applies to delegated children only: a top-level session's model stays the host's
-decision.
+Today the assignment reaches delegated children. A top-level session's model is still
+chosen by the host, so the tab does not override it there.
 
 ## Client half
 

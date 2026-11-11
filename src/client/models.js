@@ -52,6 +52,26 @@ export function routeOptions(catalog, route) {
 }
 
 /**
+ * Providers the select may offer: only the ones that actually advertise models.
+ *
+ * A registered provider with no models is not usable from here — unconfigured, or
+ * its catalogue is unreachable — and offering it only fills the list with dead ends.
+ * The provider already stored for this slot stays visible even when it is filtered
+ * out, so a saved route never looks as if nothing were set.
+ *
+ * @param {object} catalog answer of `GET /api/assistants/models`
+ * @param {object} route `{provider, model, effort}`
+ * @returns {object[]} the providers to offer
+ */
+export function providerChoices(catalog, route) {
+  const current = String(route?.provider ?? '');
+  return providersOf(catalog).filter((entry) => {
+    const models = Array.isArray(entry?.models) ? entry.models.length : 0;
+    return models > 0 || entry?.id === current;
+  });
+}
+
+/**
  * Choose a provider: the model and effort below it are no longer valid, so they are
  * cleared rather than left pointing at a route that does not exist.
  *
@@ -159,7 +179,9 @@ export function ModelsPanel({ t, models, onChange }) {
               onChange: (event) => change(withProvider(settings, tier, event.target.value))
             },
             h('option', { value: '' }, t('models.notChosen')),
-            ...options.providers.map((provider) => h('option', { key: provider.id, value: provider.id }, provider.name ?? provider.id))
+            ...providerChoices(catalog, route).map((provider) =>
+              h('option', { key: provider.id, value: provider.id }, provider.name ?? provider.id)
+            )
           )
         ),
         field(

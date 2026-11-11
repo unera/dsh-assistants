@@ -114,6 +114,15 @@ test('the models tab renders the policy and both slots', async () => {
   assert.equal(selects[5].props.disabled, true, 'no provider means no models to choose');
 });
 
+test('only providers that offer models are listed, plus whatever is already saved', async () => {
+  const api = await loadModels({ catalog });
+  // p-2 advertises nothing, so it is not a choice — but a route already pointing at it
+  // stays visible instead of looking as if nothing were set.
+  assert.deepEqual(api.providerChoices(catalog, { provider: '' }).map((entry) => entry.id), ['p-1']);
+  assert.deepEqual(api.providerChoices(catalog, { provider: 'p-2' }).map((entry) => entry.id), ['p-1', 'p-2']);
+  assert.deepEqual(api.providerChoices(null, { provider: 'p-1' }).map((entry) => entry.id), []);
+});
+
 test('a chosen provider offers its models, and a chosen model its efforts', async () => {
   const api = await loadModels({ catalog });
   const options = api.routeOptions(catalog, models.advanced);
