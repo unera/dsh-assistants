@@ -370,7 +370,7 @@ export function createPlugin(config = {}, deps = {}) {
   // Services provided by other plugins, filled in by `mount`'s `ctx.inject` handlers.
   // Declared here, not inside `mount`: the routes and the summariser are built first
   // and read it through closures — that is what `captured is not defined` was.
-  const captured = { dshIm: null, permissionPresets: null, sessions: null, llm: null, agentDefaultModel: null, subagents: null };
+  const captured = { dshIm: null, permissionPresets: null, sessions: null, llm: null, agentDefaultModel: null, subagents: null, sessionController: null };
   // Created here, not in `mount`: the routes are built before `mount` runs, and a
   // summariser that appears later is a summariser the route never sees. The service
   // lookups inside it go through `hostCtx`, which `mount` fills in.
@@ -406,6 +406,10 @@ export function createPlugin(config = {}, deps = {}) {
     bots: () => bots,
     fullPrompt: () => fullPrompt,
     sessionsOf: () => captured.sessions,
+    // The host's own model control, the same entry its picker uses: a session's model is
+    // the host's to change, and this is the supported lever for it.
+    modelControlOf: () => captured.sessionController,
+    defaultModelOf: () => captured.agentDefaultModel,
     llmOf: () => captured.llm ?? liveServiceOf('llm'),
     promptFn: (sessionId, agent) => promptFor(sessionId, agent),
     sectionStatsOf: () => ({ ...sectionStats }),
@@ -1151,6 +1155,7 @@ export function createPlugin(config = {}, deps = {}) {
       // The delegation tools start children through this service instead of the stock
       // `subagent`/`subagent_fork` tools.
       capture(['subagents']);
+      capture(['sessionController']);
 
       // Bind the services to this host's context now that one exists. All are
       // optional: a host without them keeps working on defaults.

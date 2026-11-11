@@ -784,3 +784,110 @@ test('a session with a known identity keeps its own transport', async () => {
   assert.equal(answer.json.transport, 'im:telegram');
   assert.equal(answer.json.user, 'u-marish', 'the bot-1 + sender 777 rule');
 });
+
+test('choosing an assistant applies the model its card assigns', async () => {
+  const selected = [];
+  const saved = [];
+  const control = {
+    selectModel: async (request) => {
+      selected.push(request);
+      return { selected: { provider: request.provider, model: request.model } };
+    }
+  };
+  const defaultModel = {
+    currentSelection: () => ({ provider: 'p-0', model: 'm-default' }),
+    saveSelection: async (value) => saved.push(value)
+  };
+  const { store, resolver, log, memoryStore } = harness();
+  store.save({ models: { policy: 'card', advanced: { provider: 'p-1', model: 'm-deep', effort: 'high' }, simple: {} } });
+  store.save({ assistants: store.state.assistants.map((entry) => entry.id === 'a-ada' ? { ...entry, model: 'advanced' } : entry) });
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    memoryStore,
+    sessionsOf: () => ({ get: (id) => (id === 'session-new' ? { session: { getSnapshot: () => ({ blank: true }) } } : undefined) }),
+    modelControlOf: () => control,
+    defaultModelOf: () => defaultModel
+  });
+
+  const answer = await call(routes, '/api/assistants/session', { session: 'session-new', assistant: 'a-ada', source: 'picker' });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(selected, [{ sessionId: 'session-new', provider: 'p-1', model: 'm-deep', reasoningEffort: 'high' }]);
+  assert.deepEqual(saved, [{ provider: 'p-0', model: 'm-default' }], 'the host default is put back: our choice is per-session');
+  assert.equal(answer.json.model.applied, true);
+  assert.equal(answer.json.model.tier, 'advanced');
+});
+
+test('no assigned model, a started session, or no model control means nothing is applied', async () => {
+  const calls = [];
+  const control = { selectModel: async (request) => { calls.push(request); return { selected: {} }; } };
+  const make = (options) => {
+    const { store, resolver, log, memoryStore } = harness();
+    if (options.models !== undefined) store.save({ models: options.models });
+    if (options.assistantModel !== undefined) {
+      store.save({ assistants: store.state.assistants.map((entry) => entry.id === 'a-ada' ? { ...entry, model: options.assistantModel } : entry) });
+    }
+    return createRoutes({
+      store,
+      resolver,
+      memory,
+      log,
+      memoryStore,
+      sessionsOf: () => ({ get: () => ({ session: { getSnapshot: () => ({ blank: options.blank !== false }) } }) }),
+      modelControlOf: () => (options.control === false ? null : control),
+      defaultModelOf: () => null
+    });
+  };
+
+  // Policy "default": nothing to apply, the host decides.
+  const inherit = make({});
+  const none = await call(inherit, '/api/assistants/session', { session: 's-1', assistant: 'a-ada' });
+  assert.equal(none.json.model.applied, false);
+  assert.equal(none.json.model.reason, 'no-model-assigned');
+
+  // Card policy, assistant without a tier: still nothing.
+  const unassigned = make({ models: { policy: 'card', advanced: { provider: 'p', model: 'm' }, simple: {} } });
+  assert.equal((await call(unassigned, '/api/assistants/session', { session: 's-2', assistant: 'a-ada' })).json.model.reason, 'no-model-assigned');
+
+  // A conversation that already started keeps its model.
+  const started = make({
+    models: { policy: 'advanced', advanced: { provider: 'p', model: 'm' }, simple: {} },
+    blank: false
+  });
+  const kept = await call(started, '/api/assistants/session', { session: 's-3', assistant: 'a-ada' });
+  assert.equal(kept.json.model.applied, false);
+  assert.equal(kept.json.model.reason, 'session-started');
+
+  // A host that never mounted the session controller.
+  const noControl = make({
+    models: { policy: 'advanced', advanced: { provider: 'p', model: 'm' }, simple: {} },
+    control: false
+  });
+  const unavailable = await call(noControl, '/api/assistants/session', { session: 's-4', assistant: 'a-ada' });
+  assert.equal(unavailable.json.model.applied, false);
+  assert.equal(unavailable.json.model.reason, 'host-without-model-control');
+
+  assert.deepEqual(calls, [], 'no model was touched in any of these cases');
+});
+
+test('a rejected model selection is reported, not thrown at the picker', async () => {
+  const { store, resolver, log, memoryStore } = harness();
+  store.save({ models: { policy: 'advanced', advanced: { provider: 'p', model: 'm-typo' }, simple: {} } });
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    memoryStore,
+    sessionsOf: () => ({ get: () => ({ session: { getSnapshot: () => ({ blank: true }) } }) }),
+    modelControlOf: () => ({ selectModel: async () => { throw new Error('unknown model'); } }),
+    defaultModelOf: () => null
+  });
+  const answer = await call(routes, '/api/assistants/session', { session: 's-5', assistant: 'a-ada' });
+  assert.equal(answer.status, 200, 'the binding itself was written');
+  assert.equal(answer.json.model.applied, false);
+  assert.equal(answer.json.model.reason, 'select-failed');
+  assert.match(answer.json.model.error, /unknown model/);
+});
