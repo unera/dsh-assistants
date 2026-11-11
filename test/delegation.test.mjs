@@ -289,6 +289,10 @@ test('the resolved model route follows the panel policy', () => {
   assert.deepEqual(resolveAssistantModel({ models: { ...models, policy: 'advanced' }, assistant: {} }), {
     tier: 'advanced', provider: 'p', model: 'm-adv', reasoningEffort: 'high'
   })
+  // No assistant at all: no assignment, whatever the policy says. A persona-less child
+  // must not inherit a model from a slot meant for assistants.
+  assert.equal(resolveAssistantModel({ models: { ...models, policy: 'advanced' }, assistant: null }), null)
+  assert.equal(resolveAssistantModel({ models: { ...models, policy: 'simple' }, assistant: undefined }), null)
   // A half-filled slot is "not assigned", not an error.
   assert.equal(resolveAssistantModel({ models: { ...models, policy: 'simple', simple: { provider: 'p', model: '' } }, assistant: {} }), null)
   assert.deepEqual(MODEL_POLICIES, ['inherit', 'card', 'advanced', 'simple'])
@@ -366,4 +370,32 @@ test('an omitted assistant still means "keep the caller persona"', async () => {
   const binding = bindings.get(started(calls).childId)
   assert.equal(binding.assistant, 'a-kesha', 'omitted is not null')
   assert.equal(binding.none, undefined)
+});
+
+test('a fork taken from a session with no persona does not reach for assistant.id', async () => {
+  const calls = []
+  const bindings = new Map()
+  const service = { resolveMaxDepth: () => 1, startActivation: async (spec) => { calls.push(spec); return { childId: spec.childId } } }
+  const executor = createDelegationExecutor({
+    // The caller runs without a persona: its own picker said "none", or it was launched
+    // with `assistant: null`. This is the crash the review found — `needsPersona` was true
+    // (nothing inherited) while there was no assistant to name.
+    pairFor: () => ({ resolved: { assistant: null, user: null } }),
+    stateOf: () => ({ assistants }),
+    subagents: () => service,
+    bindChild: (childId, binding) => bindings.set(childId, binding),
+    dropChild: () => {},
+    rootOf: () => 'session-root',
+    personaFor: () => { throw new Error('no persona to state: personaFor must not be called') },
+    noHistoryNote: 'контекста нет',
+    log: null
+  })
+  const exec = {
+    agent: { id: 'bare-parent', session: { id: 'bare-parent', ownEvents: () => [{ type: 'turn/start' }] } },
+    signal: new AbortController().signal
+  }
+  await executor('fork')({ prompt: 'проверь', description: 'd' }, exec)
+  assert.equal(calls.length, 1, 'the child was started anyway');
+  assert.equal(bindings.size, 0, 'nothing is bound: there is no persona to bind');
+  assert.equal(calls[0].request.prompt[0].text, 'контекста нет\n\nпроверь', 'only the note and the task');
 });

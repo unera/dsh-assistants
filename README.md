@@ -223,8 +223,10 @@ again. The only host surface relied on is the `subagents` service (`startActivat
 `resolveMaxDepth`), not a tool definition.
 
 A fork renders the root's system prompt verbatim — that prefix is the prompt-cache key —
-and the child's own persona travels in the task text, and only when it differs from the
-parent's (or when there is no inherited history to state it).
+and the child's own persona travels in the task text, and only when there is no inherited
+history to state it. A fork keeps the caller's persona by definition, so its schema offers
+no `assistant`; `dsha_subagent` takes an id, or `null` for a child with no persona at all
+(its binding records `none` and the prompt section renders nothing).
 
 ### Models
 
@@ -237,8 +239,13 @@ id; a provider that advertises no models is not offered, unless a route already 
 at it. A route the panel assigns wins over `provider`/`model` in the tool call; an
 unadvertised route is logged and still used.
 
-Today the assignment reaches delegated children. A top-level session's model is still
-chosen by the host, so the tab does not override it there.
+The assignment reaches two places. A delegated child gets the route in its start request,
+so it never runs a turn on the wrong model. A session gets it when the panel's own pickers
+write its pair: the plugin calls the host's `sessionController.selectModel` — the same
+lever the host's model picker uses — and only while the session is still blank; a
+conversation that started keeps its model. `selectModel` also persists the route as the
+default for NEW sessions, so the previous default is written back: this choice is
+per-session, not a new global default.
 
 ## Client half
 
