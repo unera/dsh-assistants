@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -55,6 +57,11 @@ async function loadModels(options = {}) {
 }
 
 const t = (key) => key;
+
+/** Repository root, for the source-level guard below. */
+function root() {
+  return fileURLToPath(new URL('..', import.meta.url));
+}
 
 /** Collect every element matching `predicate` from a rendered tree. */
 function collect(node, predicate, found = []) {
@@ -159,4 +166,23 @@ test('a catalogue the host did not report says so instead of showing empty selec
   const selects = collect(tree, (node) => node.type === 'select');
   assert.equal(selects[0].props.disabled, undefined, 'the policy stays editable');
   assert.equal(selects[1].props.disabled, true, 'a route cannot be picked without a catalogue');
+});
+
+test('the models tab renders the page save button, so the choice can be stored', async () => {
+  const api = await loadModels({ catalog });
+  const button = { type: 'button', props: { className: 'da-button da-button--primary' }, children: ['common.save'] };
+  const withSlot = api.ModelsPanel({ t, models, onChange: noop, saveSlot: button });
+  const footers = collect(withSlot, byClass('da-footer'));
+  assert.equal(footers.length, 1, 'one footer holding the one save button');
+  assert.deepEqual(footers[0].children, [button]);
+  // Without a slot nothing is invented: the panel is also rendered outside the page.
+  assert.deepEqual(collect(api.ModelsPanel({ t, models, onChange: noop }), byClass('da-footer')), []);
+});
+
+test('every editing tab of the page passes the save slot it renders', () => {
+  // Source-level, because the failure is invisible in a render: a tab that edits drafts
+  // but never renders the button silently loses the work at the next reload.
+  const page = readFileSync(join(root(), 'src/client/page.js'), 'utf8');
+  assert.match(page, /h\(ModelsPanel, \{[^}]*saveSlot[^}]*\}/s, 'the models tab passes saveSlot');
+  assert.match(page, /h\(PersonaScreen, \{[^}]*saveSlot/s, 'the persona screens pass it too');
 });

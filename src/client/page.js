@@ -1315,7 +1315,7 @@ export function AssistantsPage(props) {
     }
 
     if (tab === 'models') {
-      return h(ModelsPanel, { t: translate, models: modelsView, onChange: changeModels });
+      return h(ModelsPanel, { t: translate, models: modelsView, onChange: changeModels, saveSlot });
     }
 
     if (tab === 'embedding') {

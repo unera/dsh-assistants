@@ -113,10 +113,10 @@ export function withModel(models, tier, modelId) {
 /**
  * The tab body.
  *
- * @param {object} props `{t, models, onChange}`
+ * @param {object} props `{t, models, onChange, saveSlot}`
  * @returns {object} element
  */
-export function ModelsPanel({ t, models, onChange }) {
+export function ModelsPanel({ t, models, onChange, saveSlot = null }) {
   const [catalog, setCatalog] = useState({ loading: true, available: false, providers: [], error: null });
 
   useEffect(() => {
@@ -217,6 +217,10 @@ export function ModelsPanel({ t, models, onChange }) {
           )
         )
       );
-    })
+    }),
+    // The page has ONE save button and each tab renders it: a tab that only edits
+    // drafts and offers no way to save them loses the work at the first reload, which
+    // is exactly what happened here.
+    saveSlot === null || saveSlot === undefined ? null : h('div', { className: 'da-footer' }, saveSlot)
   );
 }
