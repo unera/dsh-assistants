@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  AGENT_DIRECTORY_RULES,
   DEFAULT_LIMIT,
   MEMORY_LIMIT,
   PERSONA_LIMIT,
@@ -367,4 +368,15 @@ test('memory guidance is localized and names both pair-memory targets', () => {
   assert.match(russian, /Только то, что пригодится позже\./);
   const off = renderPrompt({ assistant: { name: 'Кеша' }, includeMemoryRules: false });
   assert.doesNotMatch(off.text, /как вести память/);
+});
+
+test('the launch rules keep their lists readable: blank line, then bullets', () => {
+  // A nested list glued to the line above renders as one long paragraph in the prompt.
+  for (const language of ['ru', 'en', 'zh']) {
+    const rules = AGENT_DIRECTORY_RULES[language];
+    // Chinese ends the line with a full-width colon, so accept both.
+    assert.match(rules, /^1\.[^\n]*[:：]\n\n {3}- /m, `${language}: blank line before the first nested list`);
+    assert.match(rules, /^2\.[^\n]*[:：]\n\n {3}- /m, `${language}: blank line before the second nested list`);
+    assert.doesNotMatch(rules, /^2\.[0-9]/m, `${language}: no 2.1/2.2 numbering`);
+  }
 });
