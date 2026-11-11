@@ -401,7 +401,7 @@ export function personaLabel(persona) {
  * Only the slices a screen actually owns are sent, so two screens saving at once
  * do not overwrite each other's work.
  */
-export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
+export function buildSavePayload({ assistants, users, rules, defaults, models } = {}) {
   const payload = {};
   if (Array.isArray(assistants)) {
     payload.assistants = assistants.map((entry) => ({
@@ -410,6 +410,9 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
       icon: text(entry.icon) || randomIcon('assistant'),
       ...(text(entry.role) === '' ? {} : { role: text(entry.role) }),
       ...(text(entry.aliases) === '' ? {} : { aliases: [...new Set(text(entry.aliases).split(',').map((item) => item.trim()).filter(Boolean))].join(', ') }),
+      // "Not assigned" travels as the absence of the field, never as an empty string:
+      // the host reads `model` as a tier id.
+      ...(text(entry.model) === '' ? {} : { model: text(entry.model) }),
       prompt: typeof entry.prompt === 'string' ? entry.prompt : ''
     }));
   }
@@ -434,6 +437,20 @@ export function buildSavePayload({ assistants, users, rules, defaults } = {}) {
     payload.defaults = {
       assistant: text(defaults.assistant) === '' ? null : text(defaults.assistant),
       user: text(defaults.user) === '' ? null : text(defaults.user)
+    };
+  }
+  if (models !== undefined && models !== null && typeof models === 'object') {
+    // Whole object: policy plus both slots. A partial merge would leave a route from an
+    // older policy alive in the store.
+    const route = (value) => ({
+      provider: text(value?.provider),
+      model: text(value?.model),
+      effort: text(value?.effort)
+    });
+    payload.models = {
+      policy: text(models.policy) || 'inherit',
+      advanced: route(models.advanced),
+      simple: route(models.simple)
     };
   }
   return payload;

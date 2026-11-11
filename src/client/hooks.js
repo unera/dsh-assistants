@@ -68,6 +68,21 @@ export function pickState(state) {
       user: value.defaults?.user ?? null
     },
     sessions: value.sessions ?? {},
+    // The model policy and its two slots. Absent on an older host: the panel then
+    // shows the default policy and disables the selects that would need a route.
+    models: {
+      policy: value.models?.policy ?? 'inherit',
+      advanced: {
+        provider: value.models?.advanced?.provider ?? '',
+        model: value.models?.advanced?.model ?? '',
+        effort: value.models?.advanced?.effort ?? ''
+      },
+      simple: {
+        provider: value.models?.simple?.provider ?? '',
+        model: value.models?.simple?.model ?? '',
+        effort: value.models?.simple?.effort ?? ''
+      }
+    },
     memory: value.memory ?? {},
     // Bots and the persona template travel with the state: the rule form needs
     // them before anything can be edited.

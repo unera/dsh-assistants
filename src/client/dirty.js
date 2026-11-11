@@ -16,7 +16,7 @@ export const COLLECTIONS = Object.freeze([
 ]);
 
 /** A draft with nothing edited. */
-export const EMPTY_DRAFT = Object.freeze({ assistants: null, users: null, rules: null, memory: null, summaries: null });
+export const EMPTY_DRAFT = Object.freeze({ assistants: null, users: null, rules: null, memory: null, summaries: null, models: null });
 
 const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
@@ -49,6 +49,9 @@ export function changedTabs(baseline, draft) {
   if (edited.summaries !== null && edited.summaries !== undefined && !same(base.summaries, edited.summaries)) {
     changed.push('memory');
   }
+  if (edited.models !== null && edited.models !== undefined && !same(base.models, edited.models)) {
+    changed.push('models');
+  }
   return changed;
 }
 
@@ -68,7 +71,8 @@ export function effective(baseline, draft) {
       user: base.defaults?.user ?? null
     },
     memory: edited.memory ?? base.memory ?? {},
-    summaries: edited.summaries ?? base.summaries ?? {}
+    summaries: edited.summaries ?? base.summaries ?? {},
+    models: edited.models ?? base.models ?? null
   };
 }
 
@@ -79,7 +83,8 @@ export function fullPayload(baseline, draft) {
     assistants: values.assistants,
     users: values.users,
     rules: values.rules,
-    defaults: values.defaults
+    defaults: values.defaults,
+    models: values.models
   });
   // The memory lists are edited in place (order, text), so they travel with the same
   // save; without them a reorder would be lost on the next reload.

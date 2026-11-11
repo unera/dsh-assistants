@@ -189,12 +189,13 @@ behind. Identifiers travel in the JSON body, never in the path.
 | --- | --- | --- |
 | `/api/assistants/state` | GET | — |
 | `/api/assistants/bots` | GET | — |
+| `/api/assistants/models` | GET | — (providers, models and their reasoning efforts) |
 | `/api/assistants/diag` | POST | `{ session? }` |
 | `/api/assistants/preview` | POST | `{ assistant?, user? }` |
 | `/api/assistants/prompt` | POST | `{ session }` |
 | `/api/assistants/resolve` | POST | `{ session? }` or `{ transport, bot_id, … }` |
 | `/api/assistants/session-info` | POST | `{ session }` |
-| `/api/assistants/save` | POST | `{ assistants?, users?, rules?, defaults?, summaries?, memory? }` |
+| `/api/assistants/save` | POST | `{ assistants?, users?, rules?, defaults?, models?, summaries?, memory? }` |
 | `/api/assistants/session` | POST | `{ session, assistant?, user?, source?, none?, force? }` |
 | `/api/assistants/memory` | POST | `{ session?, assistant?, user?, text?, target?, action?, id? }` |
 | `/api/assistants/client-report` | POST | the client's mount report |
@@ -204,16 +205,38 @@ behind. Identifiers travel in the JSON body, never in the path.
 | `/api/assistants/memory/embedding/reindex` | POST | `{ batch? }` |
 | `/api/assistants/memory/rows` | POST | `{ bank, after?, user?, assistant?, limit? }` |
 
-## Not here yet
+## Delegation
 
-Subagent personas: on hosts exposing `ctx.provide`, the plugin registers
-`subagentPersona.resolve(assistantId, { parent, child })`. dsh-subagent calls it for a
-`subagent_fork` that passes `assistant`; the child gets that assistant, the user of the
-parent session and their pair memory. The plugin's own prompt section never renders for a
-child agent, so a fork without `assistant` runs without a persona.
+The host's stock `subagent` / `subagent_fork` tools carry no persona (`persona` is now
+rejected outright, `agentPreset` is spawn-only), so a child started through them cannot
+be told which assistant it plays. The plugin registers its own two tools instead:
+`dsha_subagent_fork` (child inherits this conversation) and `dsha_subagent` (fresh
+child), both taking `assistant` plus the usual `prompt`, `description`, `cwd` and
+`provider`/`model`/`reasoning_effort`.
 
-The client bundle (composer pickers, names and icons on messages, the admin card)
-and the migration from `dsh-agent-profiles` are the next iteration.
+They do not go through the stock tools. They call the host's own seam,
+`ctx.subagents.startActivation`, with a child id **the plugin generates**, and write the
+(assistant, user, lineage) binding into the store under that id before the session
+exists. So the child's first prompt already resolves the right persona, no call-order
+queue is involved, two delegations can run at once, and a failed start drops the binding
+again. The only host surface relied on is the `subagents` service (`startActivation`,
+`resolveMaxDepth`), not a tool definition.
+
+A fork renders the root's system prompt verbatim — that prefix is the prompt-cache key —
+and the child's own persona travels in the task text, and only when it differs from the
+parent's (or when there is no inherited history to state it).
+
+### Models
+
+The admin page has a **Models** tab. It chooses where a delegated child's model comes
+from: `inherit` (leave the caller's route alone), `card` (use the assistant's own
+`model` field), or one of the two named slots applied to every assistant. Each slot is a
+provider + model + reasoning effort, picked from the host's own catalogue
+(`GET /api/assistants/models`), never a hardcoded id. A route the panel assigns wins over
+`provider`/`model` in the tool call; an unadvertised route is logged and still used.
+
+This applies to delegated children only: a top-level session's model stays the host's
+decision.
 
 ## Client half
 
@@ -224,7 +247,7 @@ through the public slot registry.
 
 | slot | what it draws |
 | --- | --- |
-| `settings.section` | the admin page: assistants, users, both rule lists, sessions |
+| `settings.section` | the admin page: assistants, users, models, both rule lists, sessions |
 | `conversation.input.left` | the two pickers in the composer row, scoped per session |
 | `conversation.chat.node` | the assistant's name and icon above a turn (shadows the official `turn-process` node and renders it inside, unchanged) |
 

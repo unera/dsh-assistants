@@ -119,3 +119,36 @@ test('a summary built from fewer rows than the bucket is stale', () => {
   const stale = summary['rau:a-1:u-1'].count !== rows.length;
   assert.equal(stale, true);
 });
+
+test('the model policy travels with the save and marks its own tab', () => {
+  const baseline = baselineState();
+  const edited = {
+    ...EMPTY_DRAFT,
+    models: { policy: 'card', advanced: { provider: 'p-1', model: 'm-deep', effort: 'high' }, simple: { provider: '', model: '', effort: '' } }
+  };
+  assert.deepEqual(changedTabs(baseline, edited), ['models']);
+  const payload = fullPayload(baseline, edited);
+  assert.deepEqual(payload.models, {
+    policy: 'card',
+    advanced: { provider: 'p-1', model: 'm-deep', effort: 'high' },
+    simple: { provider: '', model: '', effort: '' }
+  });
+  // Untouched: nothing is sent, so an older host is not asked to swallow a block it
+  // does not know.
+  assert.equal('models' in fullPayload(baseline, EMPTY_DRAFT), false);
+});
+
+test('an assistant model tier travels, and "not assigned" is absence', () => {
+  const payload = fullPayload(
+    {
+      ...baselineState(),
+      assistants: [
+        { id: 'a-1', name: 'Кеша', model: 'advanced' },
+        { id: 'a-2', name: 'Ада', model: '' }
+      ]
+    },
+    EMPTY_DRAFT
+  );
+  assert.equal(payload.assistants[0].model, 'advanced');
+  assert.equal('model' in payload.assistants[1], false, 'an empty select is not a tier');
+});

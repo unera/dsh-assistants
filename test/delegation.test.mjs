@@ -3,30 +3,29 @@ import test from 'node:test'
 
 import {
   DELEGATION_TOOL_NAMES,
-  STOCK_TOOL,
+  SUBAGENT_PROVIDER,
   createDelegationExecutor,
   delegationToolDefinitions,
-  probeStockTransport
+  hasCompletedTurn,
+  resolveAssistantModel
 } from '../lib/delegation.mjs'
+import { MODEL_POLICIES, MODEL_TIERS, normalizeModelSettings, normalizeModelTier } from '../lib/model.mjs'
 
 const assistants = [
   { id: 'a-kesha', name: 'Кеша', prompt: 'p1' },
   { id: 'a-dushman', name: 'Душман', prompt: 'p2' }
 ]
 
-const makeHost = ({ startFails = false, stockMissing = false } = {}) => {
+const makeHost = ({ startFails = false, noService = false, models = undefined } = {}) => {
   const calls = []
-  const intents = []
-  const stock = {
-    name: STOCK_TOOL.fork,
-    execute: async (args, exec) => {
-      calls.push({ step: 'stock', args, agent: exec?.agent ?? null })
+  const bindings = new Map()
+  const service = {
+    resolveMaxDepth: () => 1,
+    startActivation: async (spec) => {
+      calls.push({ step: 'start', spec })
       if (startFails) throw new Error('transport failed')
-      return { kind: 'activation', subagentId: 'child-1' }
+      return { childId: spec.childId, messageId: 'm-1' }
     }
-  }
-  const tools = {
-    get: (name, scope) => (stockMissing ? null : (scope === undefined ? null : stock))
   }
   const executor = createDelegationExecutor({
     pairFor: (sessionId, agent) => {
@@ -38,70 +37,79 @@ const makeHost = ({ startFails = false, stockMissing = false } = {}) => {
       calls.push({ step: 'persona', assistantId, userId })
       return `Ты ${assistantId}`
     },
-    stateOf: () => ({ assistants }),
-    pushIntent: (entry) => { const stored = { ...entry, id: `i-${intents.length}` }; intents.push(stored); return stored },
-    dropIntent: (id) => { const index = intents.findIndex((item) => item.id === id); if (index >= 0) intents.splice(index, 1) },
+    stateOf: () => ({ assistants, ...(models === undefined ? {} : { models }) }),
+    subagents: () => (noService ? null : service),
+    bindChild: (childId, binding) => bindings.set(childId, binding),
+    dropChild: (childId) => bindings.delete(childId),
     noHistoryNote: 'Контекста у тебя нет: сессия, из которой тебя запустили, ещё не завершила ни одного хода, поэтому наследовать было нечего. Работай по тексту задания.',
-    tools: () => tools,
     log: null
   })
   // Default: the parent has finished a turn, so a fork really does inherit something.
   const exec = {
     agent: { id: 'session-parent', session: { id: 'session-parent', ownEvents: () => [{ type: 'turn/end' }] } },
-    signal: undefined
+    signal: new AbortController().signal
   }
-  return { executor, calls, intents, exec }
+  return { executor, calls, bindings, exec, service }
 }
 
-test('the intent is queued before the stock transport is called', async () => {
-  const { executor, calls, intents, exec } = makeHost()
+const started = (calls) => calls.find((call) => call.step === 'start')?.spec ?? null
+
+test('the child id is ours, and the binding is written before the start', async () => {
+  const { executor, calls, bindings, exec } = makeHost()
   const value = await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'review' }, exec)
-  assert.deepEqual(value, { kind: 'activation', subagentId: 'child-1' })
-  // The pair is resolved WITH the calling agent: transport lives on it. That single lookup
-  // is enough — the persona decision compares with the PARENT, not with the root.
+  const spec = started(calls)
+  assert.equal(spec.provider, SUBAGENT_PROVIDER.fork)
+  assert.equal(spec.label, 'review')
+  assert.match(spec.childId, /^[0-9a-f-]{36}$/, 'a generated uuid, not a host-allocated id')
+  assert.deepEqual(value, { kind: 'activation', subagentId: spec.childId })
+  // The binding names the child by the very id the host was asked to create.
+  assert.deepEqual(bindings.get(spec.childId), {
+    assistant: 'a-dushman', user: 'u-1', parent: 'session-parent', root: 'session-root', needContext: true, kind: 'fork', source: 'subagent'
+  })
+  // The pair is resolved WITH the calling agent: transport lives on it.
   assert.deepEqual(calls[0], { step: 'pair', sessionId: 'session-parent', agent: exec.agent })
-  assert.equal(calls.filter((call) => call.step === 'pair').length, 1, 'no root lookup any more')
-  const stock = calls.find((call) => call.step === 'stock')
-  assert.match(stock.args.prompt, /проверь$/)
-  assert.equal(stock.args.description, 'review')
-  // The stock tool is asked with the same agent, so the host still knows the parent.
-  assert.equal(calls.find((call) => call.step === 'stock').agent, exec.agent)
-  assert.equal(intents.length, 1)
-  assert.deepEqual(
-    { parentSession: intents[0].parentSession, assistant: intents[0].assistant, user: intents[0].user },
-    { parentSession: 'session-parent', assistant: 'a-dushman', user: 'u-1' }
-  )
+  assert.equal(spec.request.prompt[0].text, 'Ты a-dushman\n\nпроверь')
 })
 
-test('a failed start drops the intent again', async () => {
-  const { executor, intents, exec } = makeHost({ startFails: true })
+test('two delegations in one turn bind two different children', async () => {
+  const { executor, calls, bindings, exec } = makeHost()
+  await executor('fork')({ assistant: 'a-dushman', prompt: 'a', description: 'first' }, exec)
+  await executor('fork')({ assistant: 'a-kesha', prompt: 'b', description: 'second' }, exec)
+  const ids = calls.filter((call) => call.step === 'start').map((call) => call.spec.childId)
+  assert.equal(ids.length, 2)
+  assert.notEqual(ids[0], ids[1], 'no shared queue slot: each call owns its id')
+  assert.equal(bindings.get(ids[0]).assistant, 'a-dushman')
+  assert.equal(bindings.get(ids[1]).assistant, 'a-kesha')
+})
+
+test('a failed start drops the binding again', async () => {
+  const { executor, bindings, exec } = makeHost({ startFails: true })
   await assert.rejects(() => executor('fork')({ prompt: 'x', description: 'd' }, exec), /transport failed/)
-  assert.equal(intents.length, 0)
+  assert.equal(bindings.size, 0)
 })
 
-test('an omitted assistant inherits the parent persona through the queue', async () => {
-  const { executor, intents, calls, exec } = makeHost()
+test('an omitted assistant inherits the parent persona explicitly', async () => {
+  const { executor, calls, bindings, exec } = makeHost()
   await executor('spawn')({ prompt: 'x', description: 'd' }, exec)
-  // Children are never resolved by rules, so "inherit" has to be an explicit intent:
+  const spec = started(calls)
+  // Children are never resolved by rules, so "inherit" has to be a written binding:
   // without it the child would render no persona at all.
-  assert.equal(intents.length, 1)
-  assert.equal(intents[0].assistant, 'a-kesha')
-  assert.equal(intents[0].parentSession, 'session-parent')
-  assert.equal(calls.filter((call) => call.step === 'stock').length, 1)
+  assert.equal(bindings.get(spec.childId).assistant, 'a-kesha')
+  assert.equal(bindings.get(spec.childId).kind, 'spawn')
 })
 
-test('unknown assistant is rejected before anything is queued or called', async () => {
-  const { executor, intents, calls, exec } = makeHost()
+test('unknown assistant is rejected before anything is started', async () => {
+  const { executor, calls, bindings, exec } = makeHost()
   await assert.rejects(
     () => executor('fork')({ assistant: 'a-nobody', prompt: 'x', description: 'd' }, exec),
     /unknown assistant "a-nobody".*a-dushman/s
   )
-  assert.equal(intents.length, 0)
-  assert.equal(calls.filter((call) => call.step === 'stock').length, 0)
+  assert.equal(bindings.size, 0)
+  assert.equal(calls.filter((call) => call.step === 'start').length, 0)
 })
 
-test('a host without the stock tool refuses instead of delegating blind', async () => {
-  const { executor, exec } = makeHost({ stockMissing: true })
+test('a host without the subagents service refuses instead of delegating blind', async () => {
+  const { executor, exec } = makeHost({ noService: true })
   await assert.rejects(
     () => executor('fork')({ prompt: 'x', description: 'd' }, exec),
     /delegation is unavailable on this host/
@@ -115,8 +123,8 @@ test('both tools carry the assistant parameter and a valid schema', () => {
     assert.equal(definition.parameters.type, 'object')
     assert.ok(definition.parameters.properties.assistant)
     assert.deepEqual(definition.parameters.required, ['prompt', 'description'])
-    // Two delegations must never interleave: the intent queue is order-based.
-    assert.equal(definition.isConcurrencySafe(), false)
+    // No queue any more: every call owns its child id, so two may run at once.
+    assert.equal(definition.isConcurrencySafe(), true)
     // `ctx.tools.register` forwards parameters to the provider unchanged, so the
     // short defineTool form (`required: true` inside a property) must never appear.
     for (const property of Object.values(definition.parameters.properties)) {
@@ -125,83 +133,77 @@ test('both tools carry the assistant parameter and a valid schema', () => {
   }
 })
 
-test('the transport probe reports a missing stock tool', () => {
-  assert.equal(probeStockTransport({ tools: null, agent: {}, kind: 'fork' }).ok, false)
-  const missing = probeStockTransport({ tools: { get: () => null }, agent: {}, kind: 'fork' })
-  assert.equal(missing.ok, false)
-  assert.match(missing.violations[0], /stock tool "subagent_fork"/)
-  const present = probeStockTransport({ tools: { get: (name, scope) => (scope === undefined ? null : { execute: () => {} }) }, agent: {}, kind: 'fork' })
-  assert.equal(present.ok, true)
-})
-
-test('the child persona rides in the task text, and only when it differs from the root', async () => {
-  const { executor, calls, intents, exec } = makeHost()
+test('the child persona rides in the task text, and only when it differs from the parent', async () => {
+  const { executor, calls, bindings, exec } = makeHost()
   await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь код', description: 'review' }, exec)
 
-  const stock = calls.find((call) => call.step === 'stock')
   // The system prompt of every descendant is the root's, so the persona is stated in
   // the task instead: it lands after the shared cache prefix, wrapped as a switch.
-  assert.match(stock.args.prompt, /^Ты a-dushman\n\nпроверь код$/)
+  assert.match(started(calls).request.prompt[0].text, /^Ты a-dushman\n\nпроверь код$/)
   assert.equal(calls.some((call) => call.step === 'persona'), true)
-  // The intent carries the lineage the binding will be written from.
-  assert.equal(intents[0].root, 'session-root')
-  assert.equal(intents[0].kind, 'fork')
-  assert.equal(intents[0].needContext, true, 'a fork carries the context flag')
+  const binding = bindings.get(started(calls).childId)
+  assert.equal(binding.root, 'session-root')
+  assert.equal(binding.needContext, true, 'a fork carries the context flag')
 })
 
-test('inheriting the root persona adds no block: it is already in the system prompt', async () => {
-  const { executor, calls, exec, intents } = makeHost()
+test('inheriting the parent persona adds no block: it is already in the system prompt', async () => {
+  const { executor, calls, exec, bindings } = makeHost()
   await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
-  const stock = calls.find((call) => call.step === 'stock')
-  assert.equal(stock.args.prompt, 'проверь код')
+  assert.equal(started(calls).request.prompt[0].text, 'проверь код')
   assert.equal(calls.some((call) => call.step === 'persona'), false)
-  assert.equal(intents[0].assistant, 'a-kesha')
+  assert.equal(bindings.get(started(calls).childId).assistant, 'a-kesha')
 })
 
 test('a context-free child carries no persona block and is its own root', async () => {
-  const { executor, calls, intents, exec } = makeHost()
+  const { executor, calls, bindings, exec } = makeHost()
   await executor('spawn')({ assistant: 'a-dushman', prompt: 'сделай', description: 'task' }, exec)
 
-  const stock = calls.find((call) => call.step === 'stock')
   // No inherited prefix exists, so the persona belongs in the child's own system prompt:
   // the task text stays exactly as written.
-  assert.equal(stock.args.prompt, 'сделай')
+  assert.equal(started(calls).request.prompt[0].text, 'сделай')
   assert.equal(calls.some((call) => call.step === 'persona'), false)
-  assert.equal(intents[0].needContext, false)
-  assert.equal(intents[0].root, null, 'no root to inherit: the child is its own root')
+  const binding = bindings.get(started(calls).childId)
+  assert.equal(binding.needContext, undefined)
+  assert.equal(binding.root, undefined, 'no root to inherit: the child is its own root')
+  assert.equal(binding.parent, undefined)
 })
 
 test('a fork with nothing to inherit says so in the task', async () => {
   const { executor, calls, exec } = makeHost()
   exec.agent.session.ownEvents = () => [{ type: 'turn/start' }]
   await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
-  const stock = calls.find((call) => call.step === 'stock')
+  const text = started(calls).request.prompt[0].text
   // Nothing inherited: the child is told so, AND it gets a persona block, because there is
   // no inherited history that could state who it is.
-  assert.match(stock.args.prompt, /Контекста у тебя нет/, 'the child is told there is no history')
-  assert.match(stock.args.prompt, /^Ты a-kesha/, 'a block is stated when nothing is inherited')
-  assert.match(stock.args.prompt, /проверь код$/)
+  assert.match(text, /Контекста у тебя нет/, 'the child is told there is no history')
+  assert.match(text, /^Ты a-kesha/, 'a block is stated when nothing is inherited')
+  assert.match(text, /проверь код$/)
 })
 
 test('a fork with a completed turn in the parent stays silent about history', async () => {
   const { executor, calls, exec } = makeHost()
   exec.agent.session.ownEvents = () => [{ type: 'turn/start' }, { type: 'turn/end' }]
   await executor('fork')({ prompt: 'проверь код', description: 'review' }, exec)
-  const stock = calls.find((call) => call.step === 'stock')
-  assert.equal(stock.args.prompt, 'проверь код')
+  assert.equal(started(calls).request.prompt[0].text, 'проверь код')
 })
 
 test('a spawn never claims to have inherited anything', async () => {
   const { executor, calls, exec } = makeHost()
   exec.agent.session.ownEvents = () => []
   await executor('spawn')({ prompt: 'сделай', description: 'task' }, exec)
-  const stock = calls.find((call) => call.step === 'stock')
-  assert.equal(stock.args.prompt, 'сделай')
+  assert.equal(started(calls).request.prompt[0].text, 'сделай')
+})
+
+test('hasCompletedTurn reads OWN events only', () => {
+  const inheritedOnly = { session: { ownEvents: () => [], snapshotEvents: () => [{ type: 'turn/end' }] } }
+  assert.equal(hasCompletedTurn(inheritedOnly), false, 'an inherited turn/end is not ours to fork')
+  assert.equal(hasCompletedTurn({ session: { ownEvents: () => [{ type: 'turn/end' }] } }), true)
+  assert.equal(hasCompletedTurn(null), false)
 })
 
 test('the persona decision compares with the PARENT, not with the tree root', async () => {
   const calls = []
-  const stock = { execute: async (args) => { calls.push(args); return { kind: 'activation', subagentId: 'x' } } }
+  const service = { resolveMaxDepth: () => 1, startActivation: async (spec) => { calls.push(spec.request.prompt[0].text); return { childId: spec.childId } } }
   // Root is Кеша; the caller is Душман, itself a fork child.
   const pairs = {
     'session-caller': { resolved: { assistant: { id: 'a-dushman' }, user: { id: 'u-1' } } },
@@ -210,60 +212,104 @@ test('the persona decision compares with the PARENT, not with the tree root', as
   const make = () => createDelegationExecutor({
     pairFor: (sessionId) => pairs[sessionId] ?? pairs['session-caller'],
     stateOf: () => ({ assistants: [{ id: 'a-kesha' }, { id: 'a-dushman' }, { id: 'a-sergey' }] }),
-    pushIntent: (entry) => ({ ...entry, id: 'i' }),
-    dropIntent: () => {},
+    subagents: () => service,
+    bindChild: () => {},
+    dropChild: () => {},
     rootOf: () => 'session-root',
     personaFor: () => '# Важно\n\nТы — другой ассистент',
-    tools: () => ({ get: (name, scope) => (scope === undefined ? null : stock) }),
     log: null
   })
-  const exec = { agent: { id: 'session-caller', session: { id: 'session-caller', ownEvents: () => [{ type: 'turn/end' }] } } }
+  const exec = {
+    agent: { id: 'session-caller', session: { id: 'session-caller', ownEvents: () => [{ type: 'turn/end' }] } },
+    signal: new AbortController().signal
+  }
 
   // Душман → Душман: the parent's persona is already in the inherited history, so no block
   // — even though it differs from the root's.
   await make()('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'd' }, exec)
-  assert.equal(calls[0].prompt, 'проверь', 'no block for an unchanged persona')
+  assert.equal(calls[0], 'проверь', 'no block for an unchanged persona')
 
   // Душман → Сергей: a different persona has to be stated.
   await make()('fork')({ assistant: 'a-sergey', prompt: 'проверь', description: 'd' }, exec)
-  assert.match(calls[1].prompt, /^# Важно/, 'a changed persona is stated')
+  assert.match(calls[1], /^# Важно/, 'a changed persona is stated')
 
   // Душман → Кеша (the root): also a change, and history says Душман, so it must be stated.
   await make()('fork')({ assistant: 'a-kesha', prompt: 'проверь', description: 'd' }, exec)
-  assert.match(calls[2].prompt, /^# Важно/)
+  assert.match(calls[2], /^# Важно/)
 })
 
-test('model selection travels through our tools, so a persona does not cost a model choice', async () => {
+test('model selection asked for by the tool travels, unless the panel decides', async () => {
   const { executor, calls, exec } = makeHost()
   await executor('spawn')({
     prompt: 'сделай', description: 'task', provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoning_effort: 'high'
   }, exec)
-  const stock = calls.find((call) => call.step === 'stock')
-  assert.equal(stock.args.provider, 'deepseek-official')
-  assert.equal(stock.args.model, 'deepseek-v4-pro')
-  assert.equal(stock.args.reasoning_effort, 'high')
+  assert.deepEqual(started(calls).request.agentOptions, {
+    provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoningEffort: 'high'
+  })
+
+  const panel = makeHost({ models: { policy: 'advanced', advanced: { provider: 'deepseek-official', model: 'deepseek-v4-flash', effort: 'low' }, simple: {} } })
+  await panel.executor('spawn')({
+    prompt: 'сделай', description: 'task', provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoning_effort: 'high'
+  }, panel.exec)
+  assert.deepEqual(started(panel.calls).request.agentOptions, {
+    provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'low'
+  }, 'a panel assignment is a decision, not a hint')
 })
 
 test('blank model fields are not forwarded at all', async () => {
   const { executor, calls, exec } = makeHost()
   await executor('spawn')({ prompt: 'сделай', description: 'task', provider: '   ', model: '' }, exec)
-  const stock = calls.find((call) => call.step === 'stock')
-  assert.equal('provider' in stock.args, false)
-  assert.equal('model' in stock.args, false)
+  assert.equal('agentOptions' in started(calls).request, false)
+})
+
+test('the host depth policy is passed through, not invented', async () => {
+  const { executor, calls, exec } = makeHost()
+  await executor('spawn')({ prompt: 'сделай', description: 'task' }, exec)
+  assert.equal(started(calls).request.maxDepth, 1)
+
+  const noPolicy = makeHost()
+  noPolicy.service.resolveMaxDepth = () => undefined
+  await noPolicy.executor('spawn')({ prompt: 'сделай', description: 'task' }, noPolicy.exec)
+  assert.equal('maxDepth' in started(noPolicy.calls).request, false)
+})
+
+test('the resolved model route follows the panel policy', () => {
+  const models = normalizeModelSettings({
+    policy: 'card',
+    advanced: { provider: 'p', model: 'm-adv', effort: 'high' },
+    simple: { provider: 'p', model: 'm-simple', effort: '' }
+  })
+  // card: the assistant decides, and "not assigned" means inherit.
+  assert.deepEqual(resolveAssistantModel({ models, assistant: { model: 'simple' } }), {
+    tier: 'simple', provider: 'p', model: 'm-simple'
+  })
+  assert.equal(resolveAssistantModel({ models, assistant: {} }), null)
+  // inherit: nothing at all, whatever the slots say.
+  assert.equal(resolveAssistantModel({ models: { ...models, policy: 'inherit' }, assistant: { model: 'advanced' } }), null)
+  // An explicit policy applies one tier to every assistant.
+  assert.deepEqual(resolveAssistantModel({ models: { ...models, policy: 'advanced' }, assistant: {} }), {
+    tier: 'advanced', provider: 'p', model: 'm-adv', reasoningEffort: 'high'
+  })
+  // A half-filled slot is "not assigned", not an error.
+  assert.equal(resolveAssistantModel({ models: { ...models, policy: 'simple', simple: { provider: 'p', model: '' } }, assistant: {} }), null)
+  assert.deepEqual(MODEL_POLICIES, ['inherit', 'card', 'advanced', 'simple'])
+  assert.deepEqual(MODEL_TIERS, ['advanced', 'simple'])
+  assert.equal(normalizeModelTier('advanced'), 'advanced')
+  assert.equal(normalizeModelTier('inherited'), null)
 })
 
 test('a same-assistant fork inside the first turn still gets a block: it inherited nothing', async () => {
   const calls = []
-  const stock = { execute: async (args) => { calls.push(args); return { kind: 'activation' } } }
+  const service = { resolveMaxDepth: () => 1, startActivation: async (spec) => { calls.push(spec.request.prompt[0].text); return { childId: spec.childId } } }
   const executor = createDelegationExecutor({
     pairFor: () => ({ resolved: { assistant: { id: 'a-dushman' }, user: { id: 'u-1' } } }),
     stateOf: () => ({ assistants: [{ id: 'a-dushman' }] }),
-    pushIntent: (entry) => ({ ...entry, id: 'i' }),
-    dropIntent: () => {},
+    subagents: () => service,
+    bindChild: () => {},
+    dropChild: () => {},
     rootOf: () => 'session-root',
     personaFor: () => '# Важно\n\nТы — Душман',
     noHistoryNote: 'контекста нет',
-    tools: () => ({ get: (name, scope) => (scope === undefined ? null : stock) }),
     log: null
   })
   // The caller has completed NOTHING of its own: whatever turn/end events its log carries
@@ -276,9 +322,32 @@ test('a same-assistant fork inside the first turn still gets a block: it inherit
         ownEvents: () => [{ type: 'turn/start' }],
         snapshotEvents: () => [{ type: 'turn/start' }, { type: 'turn/end' }]
       }
-    }
+    },
+    signal: new AbortController().signal
   }
   await executor('fork')({ assistant: 'a-dushman', prompt: 'проверь', description: 'd' }, exec)
-  assert.match(calls[0].prompt, /^# Важно/, 'no history means the persona has to be stated')
-  assert.match(calls[0].prompt, /контекста нет/)
+  assert.match(calls[0], /^# Важно/, 'no history means the persona has to be stated')
+  assert.match(calls[0], /контекста нет/)
+})
+
+test('a panel route the host does not advertise is reported, not refused', async () => {
+  const warnings = []
+  const calls = []
+  const service = { resolveMaxDepth: () => 1, startActivation: async (spec) => { calls.push(spec); return { childId: spec.childId } } }
+  const executor = createDelegationExecutor({
+    pairFor: () => ({ resolved: { assistant: { id: 'a-kesha' }, user: null } }),
+    stateOf: () => ({
+      assistants: [{ id: 'a-kesha' }],
+      models: { policy: 'advanced', advanced: { provider: 'p', model: 'm-typo' }, simple: {} }
+    }),
+    subagents: () => service,
+    bindChild: () => {},
+    dropChild: () => {},
+    llm: () => ({ resolveModelInfo: async () => { throw new Error('unknown model') } }),
+    log: { warn: (line) => warnings.push(line), info: () => {} }
+  })
+  const exec = { agent: { id: 'p-1', session: { id: 'p-1', ownEvents: () => [] } }, signal: new AbortController().signal }
+  await executor('spawn')({ prompt: 'x', description: 'd' }, exec)
+  assert.deepEqual(calls[0].request.agentOptions, { provider: 'p', model: 'm-typo' }, 'the route is still used')
+  assert.match(warnings.join('\n'), /p\/m-typo is not advertised/)
 })

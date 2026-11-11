@@ -349,7 +349,7 @@ test('routes and the tool are registered when the services appear later', () => 
   assert.equal(tools.length, 0);
 
   assert.equal(fire('connection'), true);
-  assert.equal(routes.length, 16);
+  assert.equal(routes.length, 17);
   assert.deepEqual(routes.map((route) => route.path).sort(), [
     '/api/assistants/bots',
     '/api/assistants/client-report',
@@ -359,6 +359,7 @@ test('routes and the tool are registered when the services appear later', () => 
     '/api/assistants/memory/embedding/download',
     '/api/assistants/memory/embedding/reindex',
     '/api/assistants/memory/rows',
+    '/api/assistants/models',
     '/api/assistants/preview',
     '/api/assistants/prompt',
     '/api/assistants/resolve',

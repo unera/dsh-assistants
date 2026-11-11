@@ -42,6 +42,7 @@ import { revealOffset, scrollState, scrollStep } from './scroll.js';
 import { pickState, usePluginState } from './hooks.js';
 import { applyRolePreset, rolePresets } from './rolePresets.js';
 import { EmbeddingCard } from './embedding.js';
+import { MODEL_TIERS, ModelsPanel } from './models.js';
 import { BankRows } from './bank-rows.js';
 
 const field = (label, control, extra = '') =>
@@ -595,7 +596,8 @@ export function PersonaScreen(props) {
     assistants = [],
     users = [],
     memory = {},
-    onMemoryChange = () => {}
+    onMemoryChange = () => {},
+    models = null
   } = props;
   const [selected, setSelected] = useState(0);
   // Assistants have a second inner tab: the prompt the pair would actually get.
@@ -842,6 +844,25 @@ export function PersonaScreen(props) {
                   field(t('persona.role'), input({ value: current.role ?? '', onChange: (e) => patchOptional('role', e.target.value) })),
                   field(t('persona.aliases'), input({ value: current.aliases ?? '', inputMode: 'text', title: t('persona.aliasesHint'), onChange: (e) => patchOptional('aliases', e.target.value) }))
                 ),
+                // The assistant's own model slot. It only applies while the policy on the
+                // models tab is "from the card", so the hint says so instead of letting
+                // the choice look as if it always wins.
+                isUserScreen
+                  ? null
+                  : field(
+                      t('persona.model'),
+                      h(
+                        'select',
+                        {
+                          className: 'da-input',
+                          value: current.model ?? '',
+                          onChange: (e) => patchOptional('model', e.target.value)
+                        },
+                        h('option', { value: '' }, t('persona.modelNone')),
+                        ...MODEL_TIERS.map((tier) => h('option', { key: tier, value: tier }, t(`models.tier.${tier}`)))
+                      ),
+                      models?.policy === 'card' ? '' : 'da-field--muted'
+                    ),
                 // Outside the grid so it grows to the bottom of the card.
                 field(
                   t(isUserScreen ? 'persona.infoUser' : 'persona.infoAssistant'),
@@ -1047,6 +1068,7 @@ export function AssistantsPage(props) {
   const [extraBots, setExtraBots] = useState([]);
   const [memory, setMemory] = useState(null);
   const [summaries, setSummaries] = useState(null);
+  const [models, setModels] = useState(null);
   const [extraBotsAvailable, setExtraBotsAvailable] = useState(false);
 
   const assistantsView = assistants ?? data.assistants;
@@ -1073,7 +1095,7 @@ export function AssistantsPage(props) {
   const saveEverything = async () => {
     setStatus({ kind: 'busy', text: translate('common.saving') });
     try {
-      const answer = await save(fullPayload(data, { assistants, users, rules, memory, summaries }));
+      const answer = await save(fullPayload(data, { assistants, users, rules, memory, summaries, models }));
       const problems = Array.isArray(answer?.problems) ? answer.problems : [];
       if (problems.length === 0) {
         setStatus({ kind: 'ok', text: translate('common.saved') });
@@ -1082,6 +1104,7 @@ export function AssistantsPage(props) {
         setRules(null);
         setMemory(null);
         setSummaries(null);
+        setModels(null);
       } else {
         setStatus({ kind: 'warn', text: problems.slice(0, 3).join('; ') });
       }
@@ -1119,6 +1142,7 @@ export function AssistantsPage(props) {
   const tabs = [
     { id: 'assistants', label: translate('tabs.assistants') },
     { id: 'users', label: translate('tabs.users') },
+    { id: 'models', label: translate('tabs.models') },
     { id: 'rulesAssistants', label: translate('tabs.rulesAssistants') },
     { id: 'rulesUsers', label: translate('tabs.rulesUsers') },
     { id: 'embedding', label: translate('tabs.embedding') }
@@ -1152,7 +1176,13 @@ export function AssistantsPage(props) {
     clearStatus();
     setMemory(next);
   };
+  const changeModels = (next) => {
+    clearStatus();
+    setModels(next);
+  };
   const memoryView = memory ?? data.memory;
+  // The model policy and its slots: edited on their own tab, saved with everything else.
+  const modelsView = models ?? data.models;
 
   // The transport and bot lists are derived from whatever `/__as/state` last said, so
   // a page opened before a bot was configured would keep showing the old set. Refetch
@@ -1225,6 +1255,7 @@ export function AssistantsPage(props) {
           users: usersView,
           memory: memoryView,
           onMemoryChange: changeMemory,
+          models: modelsView,
           title: translate(isAssistant ? 'tabs.assistants' : 'tabs.users'),
           list,
           isUserScreen: !isAssistant,
@@ -1281,6 +1312,10 @@ export function AssistantsPage(props) {
         ),
         h('div', { className: 'da-footer' }, saveSlot)
       );
+    }
+
+    if (tab === 'models') {
+      return h(ModelsPanel, { t: translate, models: modelsView, onChange: changeModels });
     }
 
     if (tab === 'embedding') {

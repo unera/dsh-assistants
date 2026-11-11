@@ -32,6 +32,9 @@ const post = (path, body = {}) => request(path, { method: 'POST', body: JSON.str
 
 export const getState = () => request('/state');
 export const getBots = () => request('/bots');
+
+/** The host's model catalogue: providers, models and their reasoning efforts. */
+export const getModels = () => request('/models');
 export const getDiag = (sessionId) =>
   post('/diag', sessionId ? { session: sessionId } : {});
 export const save = (payload) => post('/save', payload);

@@ -44,7 +44,8 @@ async function call(routes, path, body = null) {
     '/api/assistants/memory/embedding': () => routes.embedding(),
     '/api/assistants/memory/embedding/download': () => routes.embeddingDownload(),
     '/api/assistants/memory/embedding/reindex': () => routes.embeddingReindex(body ?? {}),
-    '/api/assistants/memory/rows': () => routes.memoryRows(body ?? {})
+    '/api/assistants/memory/rows': () => routes.memoryRows(body ?? {}),
+    '/api/assistants/models': () => routes.models()
   }[path];
   if (operation === undefined) return { status: 404, json: { ok: false, error: `no route for ${path}` } };
   const { status, body: result } = await operation();
@@ -645,7 +646,7 @@ test('registerRoutes mounts exact /api/assistants routes and answers them', asyn
   const { routes } = harness();
   const { connection, record } = fakeConnection();
   const disposers = registerRoutes(connection, routes);
-  assert.equal(disposers.length, 16);
+  assert.equal(disposers.length, 17);
   assert.deepEqual(record.map((entry) => entry.path).sort(), [
     '/api/assistants/bots',
     '/api/assistants/client-report',
@@ -655,6 +656,7 @@ test('registerRoutes mounts exact /api/assistants routes and answers them', asyn
     '/api/assistants/memory/embedding/download',
     '/api/assistants/memory/embedding/reindex',
     '/api/assistants/memory/rows',
+    '/api/assistants/models',
     '/api/assistants/preview',
     '/api/assistants/prompt',
     '/api/assistants/resolve',
@@ -675,4 +677,76 @@ test('registerRoutes mounts exact /api/assistants routes and answers them', asyn
   const preview = await callApi(record, '/api/assistants/preview', { assistant: 'a-kesha', user: 'u-unera' });
   assert.equal(preview.status, 200);
   assert.match(preview.body.text, /Твоё имя — Кеша/);
+});
+
+test('the models route reports the host catalogue, and says so when there is none', async () => {
+  // No `llm` service: the page must still load, with the policy alone editable.
+  const absent = harness();
+  const noLlm = await call(absent.routes, '/api/assistants/models');
+  assert.equal(noLlm.status, 200);
+  assert.equal(noLlm.json.available, false);
+  assert.deepEqual(noLlm.json.providers, []);
+  assert.equal(noLlm.json.error, 'llm-unavailable');
+
+  const llm = {
+    listProviders: () => [{ id: 'p-1', name: 'Provider One' }, { id: 'p-2', name: 'Provider Two' }],
+    listModels: async (provider) => provider === 'p-1'
+      ? [{ id: 'm-fast', name: 'Fast' }, { id: 'm-deep', name: 'Deep' }]
+      : [],
+    resolveModelInfo: async (provider, model) => ({
+      reasoning: { defaultEffort: 'high', efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] }
+    })
+  };
+  const { home, store, resolver, log, memoryStore } = harness();
+  const routes = createRoutes({ store, resolver, memory, log, memoryStore, llmOf: () => llm });
+  const answer = await call(routes, '/api/assistants/models');
+  assert.equal(answer.json.available, true);
+  assert.deepEqual(answer.json.providers.map((entry) => entry.id), ['p-1', 'p-2']);
+  assert.deepEqual(answer.json.providers[0].models.map((entry) => entry.id), ['m-fast', 'm-deep']);
+  assert.deepEqual(answer.json.providers[0].models[0].efforts.map((entry) => entry.id), ['low', 'high']);
+  assert.equal(answer.json.providers[0].models[0].defaultEffort, 'high');
+  // A provider whose models cannot be listed is still offered, with no models.
+  assert.deepEqual(answer.json.providers[1].models, []);
+  // A throwing catalogue never breaks the page.
+  const broken = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    memoryStore,
+    llmOf: () => ({ listProviders: () => { throw new Error('boom'); } })
+  });
+  const failed = await call(broken, '/api/assistants/models');
+  assert.equal(failed.status, 200);
+  assert.equal(failed.json.available, false);
+  assert.match(failed.json.error, /boom/);
+});
+
+test('the model settings are saved and come back in the state', async () => {
+  const { routes, store } = harness();
+  const saved = await call(routes, '/api/assistants/save', {
+    models: { policy: 'card', advanced: { provider: 'p-1', model: 'm-deep', effort: 'high' }, simple: {} }
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json.saved, ['models']);
+  assert.equal(store.state.models.policy, 'card');
+  const state = await call(routes, '/api/assistants/state');
+  assert.equal(state.json.models.policy, 'card');
+  assert.equal(state.json.models.advanced.model, 'm-deep');
+  assert.deepEqual(state.json.models.simple, { provider: '', model: '', effort: '' });
+});
+
+test('an assistant carries its own model tier, and "not assigned" is absence', async () => {
+  const { routes, store } = harness();
+  await call(routes, '/api/assistants/save', {
+    assistants: [
+      { id: 'a-kesha', name: 'Кеша', model: 'advanced', prompt: 'Ты Кеша.' },
+      { id: 'a-ada', name: 'Ада', prompt: 'Ты Ада.' },
+      { id: 'a-bad', name: 'Плохая', model: 'nonsense', prompt: '' }
+    ]
+  });
+  assert.equal(store.state.assistants.find((entry) => entry.id === 'a-kesha').model, 'advanced');
+  assert.equal('model' in store.state.assistants.find((entry) => entry.id === 'a-ada'), false);
+  // An unknown tier is dropped instead of being kept as a mystery value.
+  assert.equal('model' in store.state.assistants.find((entry) => entry.id === 'a-bad'), false);
 });

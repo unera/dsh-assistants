@@ -123,93 +123,40 @@ test('the store survives a persona that references a missing default', () => {
   store.stop();
 });
 
-test('delegation intents are taken oldest-first and only for their own parent', () => {
+test('the model policy and its slots travel through one save', () => {
   const home = tempHome();
   const file = path.join(home, 'storages', 'dsh-assistants.json');
   const store = createStore({ file, defaultsFile: null, log: memoryLog() });
-
-  const base = Date.now();
-  store.pushIntent({ parentSession: 'p-1', assistant: 'a-first', user: 'u-1', createdAt: base });
-  store.pushIntent({ parentSession: 'p-2', assistant: 'a-other', user: null, createdAt: base + 1 });
-  store.pushIntent({ parentSession: 'p-1', assistant: 'a-second', user: 'u-1', createdAt: base + 2 });
-
-  // Oldest of this parent wins, regardless of insertion interleaving.
-  assert.equal(store.takeIntent('p-1').assistant, 'a-first');
-  assert.equal(store.takeIntent('p-1').assistant, 'a-second');
-  // The other parent's intent is untouched, and an empty queue yields null.
-  assert.equal(store.takeIntent('p-1'), null);
-  assert.equal(store.takeIntent('p-2').assistant, 'a-other');
-  assert.equal(store.takeIntent('p-2'), null);
+  // Default: inherit, both slots empty — the panel must render without a first save.
+  assert.deepEqual(store.state.models, {
+    policy: 'inherit',
+    advanced: { provider: '', model: '', effort: '' },
+    simple: { provider: '', model: '', effort: '' }
+  });
+  store.save({ models: { policy: 'card', advanced: { provider: 'p', model: 'm', effort: 'high' } } });
+  assert.equal(store.state.models.policy, 'card');
+  assert.deepEqual(store.state.models.advanced, { provider: 'p', model: 'm', effort: 'high' });
+  assert.deepEqual(store.state.models.simple, { provider: '', model: '', effort: '' });
+  // Reloaded from disk, the same decision comes back.
+  const again = createStore({ file, defaultsFile: null, log: memoryLog() });
+  assert.equal(again.state.models.policy, 'card');
+  assert.equal(again.state.models.advanced.model, 'm');
+  again.stop();
+  store.stop();
 });
 
-test('a delegation intent does not survive long and cannot pile up', () => {
+test('a binding written under a generated child id is what a lookup finds', () => {
   const home = tempHome();
   const file = path.join(home, 'storages', 'dsh-assistants.json');
+  fs.writeFileSync(file, JSON.stringify(stateWith(), null, 2));
   const store = createStore({ file, defaultsFile: null, log: memoryLog() });
-
-  // Older than the TTL: pruned on the next push, so a stale persona cannot leak
-  // into a child that starts minutes later.
-  store.pushIntent({ parentSession: 'p-1', assistant: 'a-stale', user: null, createdAt: Date.now() - 10 * 60 * 1000 });
-  store.pushIntent({ parentSession: 'p-1', assistant: 'a-fresh', user: null, createdAt: Date.now() });
-  assert.equal(store.takeIntent('p-1').assistant, 'a-fresh');
-  assert.equal(store.takeIntent('p-1'), null);
-
-  // The queue keeps at most 32 entries.
-  for (let index = 0; index < 50; index += 1) {
-    store.pushIntent({ parentSession: 'p-1', assistant: `a-${index}`, user: null, createdAt: Date.now() + index });
-  }
-  assert.equal(store.state.intents.length, 32);
-});
-
-test('dropping one intent leaves the rest of the queue alone', () => {
-  const home = tempHome();
-  const file = path.join(home, 'storages', 'dsh-assistants.json');
-  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
-
-  const base = Date.now();
-  const kept = store.pushIntent({ parentSession: 'p-1', assistant: 'a-keep', user: null, createdAt: base });
-  const dropped = store.pushIntent({ parentSession: 'p-1', assistant: 'a-drop', user: null, createdAt: base + 1 });
-  store.dropIntent(dropped.id);
-  assert.equal(store.takeIntent('p-1').id, kept.id);
-});
-
-test('taking an intent that is not there does not touch the store file', () => {
-  const home = tempHome();
-  const file = path.join(home, 'storages', 'dsh-assistants.json');
-  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
-  const before = fs.readFileSync(file, 'utf8');
-  const mtime = fs.statSync(file).mtimeMs;
-  assert.equal(store.takeIntent('p-nobody'), null);
-  assert.equal(fs.readFileSync(file, 'utf8'), before, 'content unchanged');
-  assert.equal(fs.statSync(file).mtimeMs, mtime, 'no rewrite on a miss');
-});
-
-test('a stale intent is not handed to a child that starts minutes later', () => {
-  // The stale entry can only appear in the file (a restart, a clock jump, a hand edit):
-  // `pushIntent` prunes on the way in, so the check on the way OUT is what protects it.
-  const home = tempHome();
-  const file = path.join(home, 'storages', 'dsh-assistants.json');
-  const state = stateWith();
-  state.intents = [{
-    id: 'old-1', parentSession: 'p1', assistant: 'a-kesha', user: 'u-unera',
-    root: null, needContext: false, kind: 'fork', createdAt: Date.now() - 10 * 60 * 1000
-  }];
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(state, null, 2));
-  const store = createStore({ file, defaultsFile: null, log: memoryLog() });
-  assert.equal(store.takeIntent('p1'), null, 'an expired intent is not taken');
-});
-
-test('a full queue refuses the newcomer instead of dropping the oldest intent', () => {
-  const home = tempHome();
-  const store = createStore({ file: path.join(home, 'storages', 'dsh-assistants.json'), defaultsFile: null, log: memoryLog() });
-  for (let index = 0; index < 33; index += 1) {
-    store.pushIntent({ parentSession: 'p1', assistant: 'a-kesha', createdAt: Date.now() + index });
-  }
-  const list = store.state.intents;
-  assert.ok(list.length <= 32, 'the queue stays bounded');
-  assert.equal(list[0].createdAt, store.state.intents[0].createdAt, 'the head survives');
-  // The OLDEST intent is still the one a child receives.
-  const first = store.takeIntent('p1');
-  assert.equal(first.createdAt, list[0].createdAt);
+  // Exactly what the delegation tool does: the id exists in the store before the session.
+  store.setSession('11111111-2222-3333-4444-555555555555', {
+    assistant: 'a-kesha', user: 'u-unera', parent: 'p-root', root: 'p-root', needContext: true, kind: 'fork', source: 'subagent'
+  });
+  assert.equal(store.state.sessions['11111111-2222-3333-4444-555555555555'].assistant, 'a-kesha');
+  // A failed start removes it again, leaving no persona waiting for a session.
+  store.setSession('11111111-2222-3333-4444-555555555555', null);
+  assert.equal(store.state.sessions['11111111-2222-3333-4444-555555555555'], undefined);
+  store.stop();
 });

@@ -170,6 +170,14 @@ export const CSS = `
 .da-status--error { color: #e05252; }
 .da-error { color: #e05252; font-size: 12px; }
 .da-hint { font-size: 12px; opacity: .7; margin: 0; }
+/* A field that is stored but currently inert (the assistant's model under another policy). */
+.da-field--muted .da-field__label { opacity: .55; }
+/* The two model slots sit side by side: they are the same three selects twice. */
+.da-models__slot { display: grid; gap: 8px; }
+@media (min-width: 900px) {
+  .da-models__slot { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .da-models__slot > legend { grid-column: 1 / -1; }
+}
 .da-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); min-width: 0; }
 .da-grid--user { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr); }
 .da-persona-role-aliases { display: grid; gap: 8px; grid-template-columns: 2fr 3fr; min-width: 0; }
