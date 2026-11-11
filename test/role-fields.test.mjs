@@ -64,7 +64,7 @@ test('prompt includes directory and launch instruction', () => {
   assert.match(rendered.text, /Marish \(пользователь; id: u-1; роль: Marish; дополнительные имена: Marish\)/);
   assert.match(rendered.text, /# Как запустить дочернего ассистента \(сабагент\)/);
   assert.match(rendered.text, /явно попросил запустить без ассистента/);
-  assert.match(rendered.text, /возьми свой id/);
+  assert.match(rendered.text, /запускаешь себя/);
   assert.doesNotMatch(rendered.text, /persona_prompt|# Действуй/);
 });
 

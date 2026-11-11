@@ -1210,6 +1210,16 @@ export function createPlugin(config = {}, deps = {}) {
             // before the host creates it. So a child with a binding renders the
             // persona card; a child without one stays empty, as before.
             if (isChildAgent(context?.agent)) {
+              // `assistant: null` asked for a child with NO persona: no card, no person,
+              // nothing. A row that says `none` is the only thing that expresses it, and
+              // it must be checked before the inherit-below fallback.
+              const childRow = sessionKeysOf(sessionId, context?.agent)
+                .map((key) => store.state.sessions[key])
+                .find((entry) => entry !== undefined && entry !== null);
+              if (childRow?.none === true) {
+                sectionStats.lastCall = { ...sectionStats.lastCall, source: 'child-none', chars: 0 };
+                return '';
+              }
               // A child gets a persona only from an explicit binding. `dsha_subagent` /
               // `dsha_subagent_fork` write (assistant, user, lineage) under the child id
               // THEY generated, before the host creates the session — so a child of ours

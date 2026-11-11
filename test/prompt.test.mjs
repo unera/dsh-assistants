@@ -67,15 +67,15 @@ test('assistant, user, directory, launch rules, and pair memory are separate ord
   assert.ok(positions.every((position) => position >= 0));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
   assert.match(text, /# Список ассистентов и пользователей\n\n- A \(ассистент; id: a-1;/);
-  assert.match(text, /# Как запустить дочернего ассистента \(сабагент\)\n\n1\. Определи id ассистента:/);
+  assert.match(text, /# Как запустить дочернего ассистента \(сабагент\)\n\n1\. Определи, кого запускать:/);
   assert.doesNotMatch(text, /persona_prompt|```/);
 });
 
-test('launch rules are localized and name subagent_fork with its assistant parameter', () => {
-  for (const [language, directory, title] of [
-    ['ru', '# Список ассистентов и пользователей', '# Как запустить дочернего ассистента (сабагент)'],
-    ['en', '# Assistants and users', '# How to launch a child assistant (subagent)'],
-    ['zh', '# 助手和用户列表', '# 如何启动子助手（子代理）']
+test('launch rules are localized: fork takes no assistant, spawn takes an id or null', () => {
+  for (const [language, directory, title, forkRefusal] of [
+    ['ru', '# Список ассистентов и пользователей', '# Как запустить дочернего ассистента (сабагент)', /`assistant` у него не принимается/],
+    ['en', '# Assistants and users', '# How to launch a child assistant (subagent)', /takes no `assistant`/],
+    ['zh', '# 助手和用户列表', '# 如何启动子助手（子代理）', /不接受 `assistant`/]
   ]) {
     const { text } = renderPrompt({
       assistant: { id: 'a-1', name: 'A', prompt: 'prompt' },
@@ -84,7 +84,10 @@ test('launch rules are localized and name subagent_fork with its assistant param
     });
     assert.ok(text.includes(`${directory}\n\n`), `${language} directory title`);
     assert.ok(text.includes(`${title}\n\n`), `${language} launch title`);
-    assert.match(text, /subagent_fork[\s\S]*assistant/, `${language} names the tool and parameter`);
+    // The fork carries no `assistant` any more, and the text must say so rather than
+    // implying a choice the tool does not offer.
+    assert.match(text, forkRefusal, `${language}: fork refuses an assistant`);
+    assert.match(text, /`assistant: null`/, `${language}: null means no persona`);
     assert.doesNotMatch(text, /persona_prompt|\{\{|\}\}/, `${language}: no old gate, no template syntax`);
   }
 });

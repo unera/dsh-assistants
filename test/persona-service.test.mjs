@@ -260,3 +260,11 @@ test('a binding that named a deleted assistant is dropped, and the child inherit
   assert.match(text, /Ты Кеша\./, 'the child inherits its parent persona')
   assert.equal(store.state.sessions['session-ghost']?.assistant, undefined, 'the ghost id is not kept')
 })
+
+test('a child launched with no persona renders no section at all', () => {
+  const { store, section } = mounted();
+  // `dsha_subagent` with `assistant: null`: the row says "none", and that is the one
+  // shape that must not fall back to inheriting the parent prompt.
+  store.setSession('session-bare-child', { none: true, kind: 'spawn', source: 'subagent' });
+  assert.equal(section.text({ agent: childOf('session-bare-child') }), '');
+});
