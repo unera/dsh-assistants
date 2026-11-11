@@ -64,9 +64,16 @@ export const refreshSummary = ({ assistant, user, kind }) =>
 /** Has this conversation started? Decides whether the composer pickers are editable. */
 export const getSessionInfo = (session) => post('/session-info', { session });
 
-/** Which persona pair the rules give this (not yet existing) session. */
+/**
+ * Which persona pair the rules give this (not yet existing) session.
+ *
+ * The transport travels ALWAYS, session or not: once a session id exists the host used
+ * to answer from the identity store alone, and a session it had not registered yet
+ * resolved as `unknown` — the assistant rule matched, no user rule did, and the pickers
+ * opened with the default assistant and "нет".
+ */
 export const getResolve = ({ session = '', transport = 'web' } = {}) =>
-  post('/resolve', session !== '' ? { session } : { transport });
+  post('/resolve', { ...(session === '' ? {} : { session }), ...(transport === '' ? {} : { transport }) });
 
 /** Read-only embedding state: model, cache dir, indexed/total, last run. */
 export const getEmbeddingStatus = () => request('/memory/embedding');

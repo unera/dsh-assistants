@@ -750,3 +750,37 @@ test('an assistant carries its own model tier, and "not assigned" is absence', a
   // An unknown tier is dropped instead of being kept as a mystery value.
   assert.equal('model' in store.state.assistants.find((entry) => entry.id === 'a-bad'), false);
 });
+
+test('a session the identity store does not know yet still resolves by the web rules', async () => {
+  // The regression this pins: the composer sends the session id, the identity store has
+  // nothing for it, and the rules were then evaluated for transport `unknown` — where an
+  // assistant rule exists but no user rule does. The pickers opened with "Кеша" and
+  // "нет" instead of the pair rule #4 gives.
+  const { routes } = harness();
+  const fresh = 'session-11111111-2222-3333-4444-555555555555';
+  const declared = await call(routes, '/api/assistants/resolve', { session: fresh, transport: 'web' });
+  assert.equal(declared.json.transport, 'web');
+  assert.equal(declared.json.assistant, 'a-kesha');
+  assert.equal(declared.json.user, 'u-unera', 'the web user rule, not "no-rule-matched"');
+  // The axis reports a 1-based index: rules.users[2] is the plain web rule here.
+  assert.equal(declared.json.axes.user.ruleIndex, 3);
+
+  // An id with no declared transport is an older client's request: nothing is invented,
+  // the answer stays `unknown` and the fixture's default user rule still applies.
+  const silent = await call(routes, '/api/assistants/resolve', { session: fresh });
+  assert.equal(silent.status, 200);
+  assert.equal(silent.json.transport, 'unknown');
+  assert.equal(silent.json.user, 'u-unera', 'the fixture default rule, not the web rule');
+});
+
+test('a session with a known identity keeps its own transport', async () => {
+  const { routes } = harness({
+    imTable: {
+      'session-im-1': { transport: 'im:telegram', botId: 'bot-1', senderId: '777' }
+    }
+  });
+  // The web composer asks about an IM session: the identity wins over the declared web.
+  const answer = await call(routes, '/api/assistants/resolve', { session: 'session-im-1', transport: 'web' });
+  assert.equal(answer.json.transport, 'im:telegram');
+  assert.equal(answer.json.user, 'u-marish', 'the bot-1 + sender 777 rule');
+});
