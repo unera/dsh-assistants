@@ -183,6 +183,39 @@ export function apply(ctx) {
     }
   });
 
+  // 3b. Since 0.2.2 a human message is not a keyed `conversation.chat.node` any more: the
+  //     bubble renders `conversation.chat.user.before` — a chain child of the user node —
+  //     and never asks for the node shadowed above. Without this registration the user's
+  //     name disappears on 0.2.2 while the assistant's stays, and nothing says why: the
+  //     shadow mounts, the host reports it mounted, and the component is simply never
+  //     called. On 0.2.1 the slot does not exist and inject never fires.
+  //     A chain entry is an election, not a component list: `select(owner)` returns the
+  //     value this entry claims, the first non-null one in priority order renders, and its
+  //     component receives that value as `matched`. Registering a component without
+  //     `select` registers nothing that can ever win — measured as "zero renders while the
+  //     slot reports mounted", which is how this was found.
+  //     Its absence on an older host is normal, not a failure: `inject` throws for an
+  //     unknown slot name, so this one mount stays silent instead of crying in the journal.
+  let userBeforeMounted = false;
+  try {
+    ctx.slots.inject('conversation.chat.user.before', () => {
+      userBeforeMounted = true;
+      mounted.push('conversation.chat.user.before');
+      return ctx.slots.register(
+        {
+          name: 'conversation.chat.user.before',
+          priority: -10,
+          locale: 'chat',
+          // the head draws itself, so the claim carries nothing but the intent
+          select: () => ({ kind: 'user' })
+        },
+        createTurnHead({ official: null, kind: 'user' })
+      );
+    });
+  } catch {
+    userBeforeMounted = false;
+  }
+
   // 3. The names above a turn: the assistant's over an answer, the virtual user's over
   //    a human message. The chat page registers these nodes when it mounts — after this
   //    plugin — so both are awaited, not probed once.
@@ -190,7 +223,9 @@ export function apply(ctx) {
   const chatWatchers = [];
   for (const [key, kind, slotName] of [
     ['turn-process', 'assistant', 'assistant'],
-    ['user', 'user', 'user']
+    // 0.2.2 gives the human's head its own slot; the node shadow there would draw a
+    // second header above the same bubble
+    ...(userBeforeMounted ? [] : [['user', 'user', 'user']])
   ]) {
     chatWatchers.push(
       watchSlotEntry({
@@ -233,7 +268,7 @@ export function apply(ctx) {
       // a round when the slot simply mounted later than the plugin.
       composer: { tried: composerWatch.tried, found: composerMounted, attempts: composerWatch.attempts },
       // Which chat headers exist: the assistant one is what went missing in silence.
-      chatNodes: { user: chatNodes.user, assistant: chatNodes.assistant },
+      chatNodes: { user: chatNodes.user, assistant: chatNodes.assistant, userBefore: userBeforeMounted },
       // One look at what the host actually handed us: a client context without
       // `effect`/`slots` would explain exactly this kind of total failure.
       context: Object.keys(ctx ?? {})

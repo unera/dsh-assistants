@@ -268,7 +268,8 @@ test('the beacon tells which chat headers exist', async () => {
     const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'] });
     const { warnings } = captureWarnings(() => exports.apply(ctx));
     const beacon = calls.find((call) => call.url.endsWith('/api/assistants/client-report'));
-    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: 'turn-process' });
+    // `userBefore` is the 0.2.2 slot: without it the human's head has nowhere to draw
+    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: 'turn-process', userBefore: false });
     assert.ok(beacon.body.mounted.includes('conversation.chat.node:turn-process'));
     assert.deepEqual(warnings, []);
   } finally {
@@ -288,7 +289,7 @@ test('a missing assistant node leaves the report honest, without throwing', asyn
     const ctx = fakeCtx({ slots: ['settings.section', 'conversation.chat.node'], officialKeys: ['user'] });
     assert.doesNotThrow(() => exports.apply(ctx));
     const beacon = calls.find((call) => call.url.endsWith('/api/assistants/client-report'));
-    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: null });
+    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: null, userBefore: false });
   } finally {
     globalThis.fetch = originalFetch;
   }

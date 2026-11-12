@@ -6,8 +6,8 @@
 // unchanged. That way markdown, tool cards and streaming stay exactly as the host
 // made them, and removing this plugin removes our header with it.
 
-import { createElement as h, useEffect, useState } from 'react';
-import { getDiag } from './api.js';
+import { createElement as h } from 'react';
+import { usePersona } from './personas.js';
 import { nodeKey, personaForKind } from './format.js';
 
 export { nodeKey, personaForKind };
@@ -41,29 +41,9 @@ export function resolveOfficialNode(ctx, key, self) {
 export function createTurnHead({ official = null, kind = 'assistant' } = {}) {
   return function TurnHead(props) {
     const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : '';
-    const [who, setWho] = useState(null);
-
-    useEffect(() => {
-      if (sessionId === '') return undefined;
-      let alive = true;
-      getDiag(sessionId)
-        .then((answer) => {
-          if (!alive) return;
-          const session = answer?.session ?? null;
-          setWho(
-            session === null
-              ? null
-              : { assistant: session.assistant ?? null, user: session.user ?? null, transport: session.transport }
-          );
-        })
-        .catch(() => {
-          if (alive) setWho(null);
-        });
-      return () => {
-        alive = false;
-      };
-    }, [sessionId]);
-
+    // The host may paint this head once and never again (see personas.js): the persona comes
+    // from an external store, so the head is redrawn when the answer arrives.
+    const who = usePersona(sessionId);
     const persona = personaForKind(who, kind);
     // The user's name sits at the right edge of their own message; the assistant's at
     // the left of its answer. Both carry an icon, and nothing is drawn without a persona.
