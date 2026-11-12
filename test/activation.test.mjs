@@ -25,7 +25,7 @@ function captureWarnings(run) {
   }
 }
 
-function fakeCtx({ slots = [], officialKeys = ['turn-process', 'user'] } = {}) {
+function fakeCtx({ slots = [], officialKeys = ['assistant-step', 'user'] } = {}) {
   const warnings = [];
   const registrations = [];
   return {
@@ -254,15 +254,15 @@ test('a chat node registered later is picked up on the next attempt', () => {
   const watcher = watchSlotEntry({
     ctx,
     slot: 'conversation.chat.node',
-    accept: (entry) => entry?.options?.key === 'turn-process',
+    accept: (entry) => entry?.options?.key === 'assistant-step',
     onFound: (entry) => found.push(entry.options.key),
     timer: timers.timer,
     clear: timers.clear
   });
   assert.equal(watcher.found, null);
-  entries.push({ options: { key: 'turn-process' }, component: () => null });
+  entries.push({ options: { key: 'assistant-step' }, component: () => null });
   timers.fire();
-  assert.deepEqual(found, ['turn-process']);
+  assert.deepEqual(found, ['assistant-step']);
   watcher.stop();
 });
 

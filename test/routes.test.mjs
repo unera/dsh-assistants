@@ -468,6 +468,29 @@ test('a 0.2.2 session is read as a Session, not as an Agent', async () => {
   assert.equal(empty.json.unknown, false, 'the host answered, so this is a fact and not a guess');
 })
 
+test('a session with messages is guarded even when its pair came from the rules', async () => {
+  // The guard used to require a stored binding, so a session resolved by rules — the normal
+  // case on Telegram — could be reassigned in the middle of the conversation. Found live:
+  // POST /api/assistants/session answered 200 on a session with 217 messages.
+  const { home, store, log } = storeWith(stateWith());
+  const identity = createIdentityResolver({ home, log, dshIm: fakeIm({}) });
+  const resolver = createResolver({ store, identity, log });
+  const routes = createRoutes({
+    store,
+    resolver,
+    memory,
+    log,
+    sessionsOf: () => ({ get: () => ({ snapshotEvents: () => [{ type: 'user/message' }] }) })
+  });
+  // deliberately no store.setSession: nothing manual about this conversation
+  const answer = await call(routes, '/api/assistants/session', { session: 's-rules-only', assistant: 'a-ada' });
+  assert.equal(answer.status, 409);
+  assert.equal(answer.json.error, 'session-already-started');
+  assert.equal(store.state.sessions['s-rules-only'], undefined, 'nothing was written');
+  const forced = await call(routes, '/api/assistants/session', { session: 's-rules-only', assistant: 'a-ada', force: true });
+  assert.equal(forced.status, 200, 'force stays the escape hatch');
+})
+
 function resolveHarness() {
   const { home, store, log } = storeWith(
     stateWith({
