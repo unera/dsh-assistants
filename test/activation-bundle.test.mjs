@@ -69,7 +69,7 @@ function captureWarnings(run) {
   }
 }
 
-function fakeCtx({ slots, officialKeys = ['assistant-step', 'user'] }) {
+function fakeCtx({ slots, officialKeys = ['turn-process', 'user'] }) {
   const warnings = [];
   const registered = [];
   return {
@@ -127,7 +127,7 @@ test('the built bundle mounts pickers beside the host composer controls', () => 
   const ids = ctx.registered.map((entry) => entry.id ?? `${entry.name}:${entry.key}`);
   assert.ok(ids.includes('dsh-assistants'), 'settings page');
   assert.ok(ids.includes('dsh-assistants-pickers'), 'custom composer pickers mount in the safe composer slot');
-  assert.ok(ids.includes('conversation.chat.node:assistant-step'), 'assistant header');
+  assert.ok(ids.includes('conversation.chat.node:turn-process'), 'assistant header');
   assert.ok(ids.includes('conversation.chat.node:user'), 'user header');
   assert.equal(
     ctx.registered.some((entry) => entry.name === 'sidebar.panellist'),
@@ -269,8 +269,8 @@ test('the beacon tells which chat headers exist', async () => {
     const { warnings } = captureWarnings(() => exports.apply(ctx));
     const beacon = calls.find((call) => call.url.endsWith('/api/assistants/client-report'));
     // `userBefore` is the 0.2.2 slot: without it the human's head has nowhere to draw
-    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: 'assistant-step', userBefore: false });
-    assert.ok(beacon.body.mounted.includes('conversation.chat.node:assistant-step'));
+    assert.deepEqual(beacon.body.chatNodes, { user: 'user', assistant: 'turn-process', userBefore: false });
+    assert.ok(beacon.body.mounted.includes('conversation.chat.node:turn-process'));
     assert.deepEqual(warnings, []);
   } finally {
     globalThis.fetch = originalFetch;

@@ -222,11 +222,12 @@ export function apply(ctx) {
   const chatNodes = { user: null, assistant: null };
   const chatWatchers = [];
   for (const [key, kind, slotName] of [
-    // Since 0.2.2 the answer is its own node (`assistant-step`); `turn-process` is the
-    // process disclosure that now sits above it. Wrapping the answer puts the name where a
-    // person looks for it — right above the words — instead of above the "done in 2s" line.
-    // The key exists on 0.2.1 too, so the same registration serves both hosts.
-    ['assistant-step', 'assistant', 'assistant'],
+    // `turn-process`, not `assistant-step`: the answer node declares its own children
+    // (`reasoning.body`, `message.images`) and an inject face, so shadowing it without
+    // re-declaring both leaves the official view without its props — the header vanished
+    // and the answer lost its images. There is no chain child slot above the answer in
+    // 0.2.2, so the name stays above the process line, as it was on 0.2.1.
+    ['turn-process', 'assistant', 'assistant'],
     // 0.2.2 gives the human's head its own slot; the node shadow there would draw a
     // second header above the same bubble
     ...(userBeforeMounted ? [] : [['user', 'user', 'user']])
