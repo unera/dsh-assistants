@@ -71,6 +71,27 @@ test('the child id is ours, and the binding is written before the start', async 
   assert.equal(spec.request.prompt[0].text, 'проверь', 'a spawn states no persona block: the system prompt has it')
 })
 
+test('the activation spec is flat: the host reads spec.parent.id first', async () => {
+  // 0.2.2 declares `SubagentActivationSpec extends Omit<SubagentStartRequest, …>` — `parent`
+  // and `prompt` moved to the top level. Nested inside `request` they left `spec.parent`
+  // undefined and every delegation died with "Cannot read properties of undefined (reading
+  // 'id')" before the child existed. Both shapes travel, so the older host still finds its
+  // `request`; the new one reads the spread. Asserted here because the previous test only
+  // looked at `spec.request` and could not notice the change.
+  const { executor, calls, exec } = makeHost()
+  await executor('spawn')({ assistant: 'a-dushman', prompt: 'проверь', description: 'review' }, exec)
+  const spec = started(calls)
+  assert.equal(spec.parent, exec.agent, 'the calling agent itself, not a copy and not undefined')
+  assert.equal(spec.parent.id, 'session-parent')
+  assert.ok(Array.isArray(spec.prompt) && spec.prompt.length > 0, 'the prompt is top level too')
+  assert.equal(spec.prompt[0].text, 'проверь')
+  // the older host's shape stays: it reads spec.request, and dropping it would break 0.2.1
+  assert.deepEqual(spec.request.parent, exec.agent)
+  assert.equal(spec.request.prompt[0].text, 'проверь')
+  assert.equal(spec.delivery, 'parent')
+  assert.equal(spec.maxDepth, 1, 'the host depth policy is passed through')
+})
+
 test('two delegations in one turn bind two different children', async () => {
   const { executor, calls, bindings, exec } = makeHost()
   await executor('spawn')({ assistant: 'a-dushman', prompt: 'a', description: 'first' }, exec)
