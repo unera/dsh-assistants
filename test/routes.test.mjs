@@ -437,6 +437,37 @@ test('session-info says whether the conversation has started', async () => {
   assert.equal((await call(routes, '/api/assistants/session-info', {})).status, 400);
 });
 
+test('a 0.2.2 session is read as a Session, not as an Agent', async () => {
+  // `SessionStore.get(id)` returns the Session itself in 0.2.2 — `snapshotEvents()` sits on
+  // it, and there is no `.session` wrapper and no `getSnapshot().blank`. Reading the 0.2.1
+  // shape made every conversation look empty, so the "already started" guard never fired and
+  // a model could be retargeted mid-conversation.
+  const session = (events) => ({ id: 's-022', snapshotEvents: () => events });
+  const routes = createRoutes({
+    store: storeWith(stateWith()).store,
+    resolver: createResolver({
+      store: storeWith(stateWith()).store,
+      identity: createIdentityResolver({ home: storeWith(stateWith()).home, log: memoryLog() })
+    }),
+    memory,
+    log: memoryLog(),
+    sessionsOf: () => ({
+      get: (id) => {
+        if (id === 's-started') return session([{ type: 'turn/start' }, { type: 'user/message' }]);
+        if (id === 's-empty') return session([{ type: 'turn/start' }]);
+        return null;
+      }
+    })
+  });
+
+  const started = await call(routes, '/api/assistants/session-info', { session: 's-started' });
+  assert.equal(started.json.hasMessages, true, 'the human has spoken: the conversation is not blank');
+  assert.equal(started.json.messages, 1);
+  const empty = await call(routes, '/api/assistants/session-info', { session: 's-empty' });
+  assert.equal(empty.json.hasMessages, false);
+  assert.equal(empty.json.unknown, false, 'the host answered, so this is a fact and not a guess');
+})
+
 function resolveHarness() {
   const { home, store, log } = storeWith(
     stateWith({

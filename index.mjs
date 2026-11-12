@@ -493,8 +493,9 @@ export function createPlugin(config = {}, deps = {}) {
       for (const candidate of [...keys]) {
         try {
           const found = sessions.get(candidate);
-          push(found?.session?.id);
+          // 0.2.2 returns the Session itself, 0.2.1 an Agent wrapping one
           push(found?.id);
+          push(found?.session?.id);
         } catch {
           // the registry does not know this id; the others still count
         }
