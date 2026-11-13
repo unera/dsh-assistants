@@ -1175,7 +1175,10 @@ export function createPlugin(config = {}, deps = {}) {
         bots = createBotDirectory({
           log,
           home: settings.home,
-          resolveService: () => captured.dshIm
+          resolveService: () => captured.dshIm,
+          // Devices are not chatbots, but a rule that names one phone must be
+          // pickable: the node roster joins the list as `nodes_<id>`.
+          resolveNodes: () => liveServiceOf('nodes')
         });
       }
       if (permission === null) {
