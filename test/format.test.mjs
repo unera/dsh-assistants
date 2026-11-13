@@ -314,7 +314,9 @@ test('every transport option is unique and has its own label', () => {
 });
 
 test('the channel table knows every channel dsh-im ships and declares no availability', () => {
-  assert.equal(CHANNELS.length, 13);
+  // 13 IM channels as `dsh-im` ships them, plus the `nodes` transport that carries
+  // a device rather than a channel.
+  assert.equal(CHANNELS.length, 14);
   assert.deepEqual(
     CHANNELS.filter((channel) => 'host' in channel),
     [],
@@ -323,7 +325,10 @@ test('the channel table knows every channel dsh-im ships and declares no availab
   const values = CHANNELS.map((channel) => channel.value);
   assert.equal(new Set(values).size, values.length, 'channel values are unique');
   for (const channel of CHANNELS) {
-    assert.match(channel.value, /^im:[a-z-]+$/);
+    // Every IM channel is `im:<channel>`; `nodes` is the one entry that is not a
+    // channel at all — it carries a device, and a voice session names it as
+    // `transport: "nodes"`, so the value must stay unprefixed.
+    if (channel.value !== 'nodes') assert.match(channel.value, /^im:[a-z-]+$/);
     assert.ok(channel.labelKey.startsWith('transport.'), `${channel.value} has a label key`);
     assert.ok(Array.isArray(channel.fields), `${channel.value} declares its binding fields`);
   }

@@ -56,6 +56,16 @@ export function personaForKind(session, kind = 'assistant') {
  */
 export const CHANNELS = Object.freeze([
   {
+    // A phone that speaks is not an IM channel, but it is a transport a rule can
+    // name, and its device is what `bot_id` carries. The value has no `im:` prefix
+    // because a voice session announces itself as `transport: "nodes"`.
+    value: 'nodes',
+    labelKey: 'transport.nodes',
+    fields: ['bot_id'],
+    link: false,
+    nuance: 'device'
+  },
+  {
     value: 'im:telegram',
     labelKey: 'transport.telegram',
     fields: ['bot_id', 'group_id', 'chat_id', 'thread_id', 'sender_id'],
