@@ -5,6 +5,20 @@ and keeps the memory of that pair. It is useful when one DSH installation serves
 several assistants, people, bots, or scheduled jobs and each session needs a
 predictable persona without changing the underlying agent preset.
 
+## The `assistants` service
+
+Other plugins can ask who is talking in a session:
+
+```js
+const { assistant, user, transport } = ctx.get('assistants').personaOf(sessionId)
+// assistant: { id, name, icon } | null, user: the same, transport: 'nodes' | 'im:telegram' | …
+```
+
+It is a read of the same resolver the admin routes use, so a renamed assistant shows up on the
+next exchange without a restart — nothing is cached here, the resolver owns its cache and drops it
+when the store changes. The call is synchronous and never throws: a broken rule yields
+`{assistant: null, user: null, transport: 'unknown'}` and one warning.
+
 ## Why this is useful
 
 One DSH installation can be shared by several people while giving each person an

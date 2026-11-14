@@ -21,6 +21,7 @@ import { createMemoryStore, NO_USER, NO_ASSISTANT } from './lib/memory-store.mjs
 import { createIdentityStore, createSessionFileCheck } from './lib/identity-store.mjs';
 import { createIdentityResolver } from './lib/identity.mjs';
 import { createResolver } from './lib/resolve.mjs';
+import { createPersonaService } from './lib/persona-service.mjs';
 import { createPermissionApplier } from './lib/permission.mjs';
 import { createRoutes, registerRoutes } from './lib/routes.mjs';
 import { createBotDirectory } from './lib/bots.mjs';
@@ -1098,6 +1099,21 @@ export function createPlugin(config = {}, deps = {}) {
     mount(ctx) {
       const disposals = [];
       hostCtx.current = ctx;
+
+      // The assistant's name for other plugins (the voice screen shows it). A plain object
+      // through `provide`: the framework class from a plugin is not resolvable in a profile.
+      try {
+        const persona = createPersonaService({ resolver, log });
+        const registerPersona = typeof ctx?.provide === 'function'
+          ? (name, value) => ctx.provide(name, value)
+          : typeof ctx?.reflect?.provide === 'function'
+            ? (name, value) => ctx.reflect.provide(name, value)
+            : null;
+        const unregister = registerPersona?.('assistants', persona);
+        if (typeof unregister === 'function') disposals.push(unregister);
+      } catch (error) {
+        log?.warn?.(`[dsh-assistants] cannot provide the assistants service: ${error?.message ?? error}`);
+      }
 
       // Optional host hook used by patched subagent_fork. On older hosts there is
       // no provider API, so delegation keeps its inherited assistant unchanged.
