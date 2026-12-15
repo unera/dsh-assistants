@@ -8,6 +8,15 @@ Which versions actually reached npm: 0.9.12 and earlier were published. **0.9.14
 tarball** — it was built and installed on 13.11.2026 without a commit of its own, and its content
 is the same as 0.9.15 apart from the version string.
 
+## [0.9.16] - 2026-12-15
+
+### Fixed
+
+- The message heads are back on DSH 0.2.3: `/api/assistants/diag` answered 400 with
+  `cannot get property "root" without inject`, because `probeServices()` read `ctx.root` and
+  `ctx.fiber` outside the guard. The client cached `persona = null` and drew an empty header
+  slot. The two reads are guarded now, so the assistant and user names with icons return.
+
 ## [0.9.15] - 2026-11-17
 
 ### Added

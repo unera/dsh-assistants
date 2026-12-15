@@ -59,3 +59,20 @@ test('the probe includes the two services the summariser needs', () => {
   assert.equal(probe.llm.methods.stream, true);
   assert.equal(probe.agentDefaultModel.present, false);
 });
+
+test('a context that throws on root or fiber still yields a probe, not a 400', () => {
+  const ctx = {
+    get: () => undefined,
+    slots: {},
+    get root() {
+      throw new Error('cannot get property "root" without inject');
+    },
+    get fiber() {
+      throw new Error('cannot get property "fiber" without inject');
+    }
+  };
+  const probe = probeServices(ctx);
+  assert.deepEqual(probe.rootKeys, []);
+  assert.deepEqual(probe.fiberKeys, []);
+  assert.ok(probe.contextKeys.includes('slots'));
+});
