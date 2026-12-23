@@ -278,8 +278,8 @@ test('facts and notes are gone from the payload and the form', () => {
 });
 
 test('a rule accepts every transport the host can produce', () => {
-  assert.deepEqual([...HOST_TRANSPORTS], ['web', 'cron', 'unknown'], 'no bots means no IM transport');
-  for (const value of ['web', 'cron', 'unknown', 'im:telegram', 'im:matrix']) {
+  assert.deepEqual([...HOST_TRANSPORTS], ['web', 'cron', 'cli', 'unknown'], 'no bots means no IM transport');
+  for (const value of ['web', 'cron', 'cli', 'unknown', 'im:telegram', 'im:matrix']) {
     const result = validateRuleDraft({ assign: 'u-1', transport: value });
     assert.equal(result.ok, true, `${value} must validate`);
     assert.equal(result.rule.transport, value);
@@ -309,8 +309,8 @@ test('every transport option is unique and has its own label', () => {
   assert.deepEqual(new Set(values).size, values.length, 'no duplicate values');
   const labels = options.map((row) => row.labelKey);
   assert.equal(new Set(labels).size, labels.length, 'no duplicate labels either');
-  assert.deepEqual(values, ['', 'web', 'cron', 'unknown', 'im:telegram']);
-  assert.deepEqual(labels, ['transport.any', 'transport.web', 'transport.cron', 'transport.unknown', 'transport.telegram']);
+  assert.deepEqual(values, ['', 'web', 'cron', 'cli', 'unknown', 'im:telegram']);
+  assert.deepEqual(labels, ['transport.any', 'transport.web', 'transport.cron', 'transport.cli', 'transport.unknown', 'transport.telegram']);
 });
 
 test('the channel table knows every channel dsh-im ships and declares no availability', () => {
@@ -353,16 +353,16 @@ test('binding fields come from the channel description', () => {
 
 test('the transport list comes from configured bots, not from a hardcoded channel', () => {
   const none = transportsFor([]);
-  assert.deepEqual(none, ['web', 'cron', 'unknown'], 'no bots: only the host transports');
+  assert.deepEqual(none, ['web', 'cron', 'cli', 'unknown'], 'no bots: only the host transports');
 
   const telegram = transportsFor([{ id: 'telegram_1', channel: 'telegram' }]);
-  assert.deepEqual(telegram, ['web', 'cron', 'unknown', 'im:telegram']);
+  assert.deepEqual(telegram, ['web', 'cron', 'cli', 'unknown', 'im:telegram']);
 
   const both = transportsFor([
     { id: 'telegram_1', channel: 'telegram' },
     { id: 'discord_1', channel: 'discord' }
   ]);
-  assert.deepEqual(both, ['web', 'cron', 'unknown', 'im:telegram', 'im:discord'], 'table order, no duplicates');
+  assert.deepEqual(both, ['web', 'cron', 'cli', 'unknown', 'im:telegram', 'im:discord'], 'table order, no duplicates');
 });
 
 test('two telegram bots are two distinct options', () => {
@@ -391,7 +391,7 @@ test('bots of other channels, or of no channel, are not offered', () => {
 });
 
 test('an empty bot list leaves only "any transport" and the host transports', () => {
-  assert.deepEqual(transportOptions([]).map((row) => row.value), ['', 'web', 'cron', 'unknown']);
+  assert.deepEqual(transportOptions([]).map((row) => row.value), ['', 'web', 'cron', 'cli', 'unknown']);
 });
 
 test('a state without bots asks the dedicated route once, and uses the answer', () => {
@@ -407,7 +407,7 @@ test('a state without bots asks the dedicated route once, and uses the answer', 
   });
   assert.equal(answered.needsRequest, false);
   assert.equal(answered.available, true);
-  assert.deepEqual(transportsFor(answered.bots), ['web', 'cron', 'unknown', 'im:telegram'], 'Telegram appears in the select');
+  assert.deepEqual(transportsFor(answered.bots), ['web', 'cron', 'cli', 'unknown', 'im:telegram'], 'Telegram appears in the select');
 });
 
 test('a state that already carries bots does not need a second request', () => {

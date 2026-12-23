@@ -1333,6 +1333,19 @@ export function createPlugin(config = {}, deps = {}) {
             log?.warn?.(`[dsh-assistants] dsh-im/session-pre-bind handling failed: ${error.message}`);
           }
         });
+        // The CLI (dshcli plugin) announces sessions it creates: transport 'cli',
+        // so rules with `transport: cli` choose the persona pair for command-line runs.
+        ctx.on('dshcli/session-bind', (payload) => {
+          if (payload === null || typeof payload !== 'object' || typeof payload.sessionId !== 'string') return;
+          try {
+            identityProxy.remember(payload.sessionId, {
+              ...payload,
+              transport: typeof payload.transport === 'string' && payload.transport !== '' ? payload.transport : 'cli'
+            });
+          } catch (error) {
+            log?.warn?.(`[dsh-assistants] dshcli/session-bind handling failed: ${error.message}`);
+          }
+        });
         // The conversation moved to another session, or its binding was cleared.
         // The binding is kept — a scheduled task owning that session still delivers
         // where it always did — but this pair stops claiming the conversation, and

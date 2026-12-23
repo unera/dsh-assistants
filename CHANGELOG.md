@@ -8,6 +8,17 @@ Which versions actually reached npm: 0.9.12 and earlier were published. **0.9.14
 tarball** — it was built and installed on 13.11.2026 without a commit of its own, and its content
 is the same as 0.9.15 apart from the version string.
 
+## [0.9.17] - 2026-12-23
+
+### Added
+
+- Sessions created by the `dshcli` plugin (the unix-socket/MCP gateway) now get their own
+  transport, `cli`: the plugin announces them with a `dshcli/session-bind` event carrying
+  `{sessionId, transport: "cli"}`; `dsh-assistants` remembers that durably, so rules with a
+  `transport = cli` condition assign the assistant and virtual user for command-line sessions.
+- The rule form offers `cli` among the host transports (`CLI` label in en/ru/zh), and the rule
+  validator accepts it instead of reporting an unknown transport.
+
 ## [0.9.16] - 2026-12-15
 
 ### Fixed

@@ -149,6 +149,7 @@ Identity comes from the session's creator:
 | im | `dshIm.describeConversation(sessionId)` |
 | cron | the task in the schedule store whose `sessionId` matches |
 | web | nothing but "web", until the person chooses in the form |
+| cli | the `dshcli/session-bind` announcement from the dshcli plugin (`transport: "cli"`), remembered durably |
 
 ## Access mode
 

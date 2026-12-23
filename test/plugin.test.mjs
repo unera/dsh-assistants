@@ -493,6 +493,48 @@ test('im identity and the access mode come from the session-pre-bind event', () 
   dispose();
 });
 
+test('the dshcli session-bind event assigns the cli transport and its pair', () => {
+  const log = memoryLog();
+  const { home, store } = storeWith(
+    stateWith({
+      rules: {
+        assistants: [{ transport: 'cli', assign: 'a-ada' }],
+        users: [{ transport: 'cli', assign: 'u-marish' }]
+      }
+    }),
+    { log }
+  );
+  const session = { id: 'session-cli', permission: 'workspace-write' };
+  const plugin = createPlugin({ home }, { store, log });
+  const handlers = new Map();
+  const getService = (serviceName) => {
+    if (serviceName === 'permissionPresets') {
+      return { names: ['danger-full-access', 'workspace-write'], current: (target) => target.permission, set: () => {} };
+    }
+    if (serviceName === 'sessions') return { get: (id) => (id === 'session-cli' ? session : null) };
+    return null;
+  };
+  const dispose = plugin.mount({
+    get: getService,
+    inject(names, callback) {
+      callback({ get: getService, effect: (factory) => factory() });
+    },
+    on(event, handler) {
+      handlers.set(event, handler);
+    }
+  });
+
+  // The dshcli plugin announces its own sessions: transport 'cli'.
+  assert.equal(typeof handlers.get('dshcli/session-bind'), 'function');
+  handlers.get('dshcli/session-bind')({ sessionId: 'session-cli', transport: 'cli' });
+
+  const resolved = plugin.resolver.forSession('session-cli');
+  assert.equal(resolved.transport, 'cli');
+  assert.equal(resolved.assistant.id, 'a-ada');
+  assert.equal(resolved.user.id, 'u-marish');
+  dispose();
+});
+
 test('a session-pre-bind event refreshes the cached resolver and permission', async () => {
   const log = memoryLog();
   const { home, store } = storeWith(stateWith({
