@@ -8,6 +8,14 @@ Which versions actually reached npm: 0.9.12 and earlier were published. **0.9.14
 tarball** — it was built and installed on 13.11.2026 without a commit of its own, and its content
 is the same as 0.9.15 apart from the version string.
 
+## [0.9.18] - 2026-12-24
+
+### Changed
+
+- npm metadata and public source: `repository`, `homepage`, `bugs`, `author` and
+  `publishConfig.access = public` are declared; the repository moved from private to public so
+  the plugin indexes (dshopen.org, awesome-dsh-plugin) can verify the source of the package.
+
 ## [0.9.17] - 2026-12-23
 
 ### Added

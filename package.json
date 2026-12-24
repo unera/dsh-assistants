@@ -1,6 +1,6 @@
 {
   "name": "@dr-co/dsh-assistants",
-  "version": "0.9.17",
+  "version": "0.9.18",
   "description": "DSH plugin: assistants, virtual users and pair memory bound to sessions (host part)",
   "type": "module",
   "main": "./index.mjs",
@@ -57,5 +57,17 @@
     "@huggingface/transformers": {
       "optional": true
     }
+  },
+  "author": "UNera",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/unera/dsh-assistants.git"
+  },
+  "homepage": "https://github.com/unera/dsh-assistants#readme",
+  "bugs": {
+    "url": "https://github.com/unera/dsh-assistants/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
